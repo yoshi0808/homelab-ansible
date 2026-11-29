@@ -84,3 +84,34 @@ section の先頭2行(section と node/scope)を各 part に繰り返し、分�
 | 変更した Python 3ファイルの `ast.parse` / `git diff --check` | 成功 |
 
 Minor 2・3(b)(c)・Tester の「気づいた点」は変更していない。実ホスト・外部サービスへの接続、本番の待ち時間・fallback の確認は未実施。stage / commit / push は行っていない。
+
+## 本番1回目を受けた修正
+
+2026-11-29。commit `87867b5` に対する [本番1回目の観測](2026-11-29_006_production_run_1.md) の不具合2件を修正した。本番観測の値は転載していない。
+
+### 変更
+
+- **委譲先の接続**: `playbooks/proxmox_running_versions.yml` の描画 play から `connection: local` を削除した。localhost は inventory の `ansible_connection: local` でローカル接続し、`delegate_to` の PVE ノードは自身の接続設定/既定の SSH を使う。play の local 指定を委譲先へ引き継がない。`tasks/cluster.yml` の順序・fallback・become は変更していない。
+- **collector の PVE 確認**: `cluster_values()` の先頭で `require_pve_node()` を実行する。目印は、(1) `pveversion` が成功し、出力に既存の `PVE_MANAGER` 正規表現が認識する `pve-manager/<version>` 行があること、(2) `/etc/pve/nodes` がディレクトリとして存在すること、の両方とした。inventory の role や hostname からは判定しない。PVE ツールが無い・応答不正・PVE のディレクトリが無い/参照不能の場合は、API・設定・サービスの収集前に失敗する。既存の外側の失敗処理が `{"ok": false, "values": "unknown"}` を返すため、Ansible は次の PVE を試し、両方失敗なら cluster_features 全体を error/unknown として描画する。非 PVE ホストのファイル不存在から `firewall_cluster_enabled: 0` / `ceph_cluster_configured: no` 等を生成しない。通常のノード収集モードにはこの確認を追加していない。
+- **NIC でないエントリ**: `nic_rx()` の device 確認で `NotADirectoryError` を `FileNotFoundError` と同様に飛ばす。NIC の queues/RPS の読み取り失敗や PermissionError を無視する変更はしていない。
+
+### 自己検証
+
+| 手段 | 結果 |
+|---|---|
+| `python3 roles/proxmox_running_versions/tests/test_logic.py` | **41 tests OK**。既存38件と、接続選択・PVE 確認・NIC 非ディレクトリエントリの3件。既存 v2 本文比較、timeout、描画、通知抑止の回帰テストも成功 |
+| `ansible-playbook --syntax-check -i inventories/homelab/hosts.yml playbooks/proxmox_running_versions.yml` | rc 0。ホスト接続なし |
+| `ansible-lint --offline playbooks/proxmox_running_versions.yml roles/proxmox_running_versions/tasks/cluster.yml` | rc 0、5 files、0 failures / 0 rule warnings。既存と同じ依存ライブラリの deprecation と、ArgsRule が role 内 module_utils を import できず一部検査をスキップしたログあり |
+| `git diff --check` | 成功 |
+
+**接続方式の fixture**: 実際の本番 playbook の第2 play を YAML として読み、接続に関する keyword と実際の cluster include/role を保つ。delegate の名前を fixture-first / fixture-second に替え、vars_files の相対パスを絶対パスに解決し、公開 task だけをローカル assert/debug に替えて、一時 playbook と decoy inventory を `/tmp` に作る。localhost だけに `ansible_connection: local` を設定し、委譲先には接続方式の上書きを置かない。CLI の `-c local` は使わず、既定の transport は SSH として実行する。
+
+Ansible が実際に選んだ command action の `_connection.transport` が `ssh`、`remote_addr` が当該 decoy の `.invalid` 名であることを、コマンドの模擬応答を返す前に検証する。後段の localhost の debug action では `local` を検証する。先頭不達を模擬して第2ノードへの fallback も通す。同じ一時 play に旧設定 `connection: local` を戻す対照ケースは、委譲先に SSH が選ばれず、期待どおり非0になった。単に YAML に local が無いことや delegate の表示名を見ただけの検査ではない。
+
+既存の runner は Ansible が選択した接続を検査せず、コマンドを固定応答に置き換えていたうえ、fixture の delegate も明示的に local としていた。今回は上記の別 inventory/play 構成でその不足を補った。接続プラグインの `_connect` / `exec_command` / `put_file` / `fetch_file` と未模擬の module 実行は拒否し、collector のコマンドも引き続き模擬する。**実際の SSH 接続・DNS 解決・鍵認証・sudo・PVE 上での実行は検証していない**。接続選択と変数受渡しの回帰は検出できるが、本番の到達性を保証するものではない。
+
+**PVE 確認の fixture**: 非 PVE の版応答、pveversion コマンド不存在、PVE ディレクトリ不存在、ディレクトリ参照の PermissionError の全ケースで、API・設定・サービスを呼ばず `ok:false` を返すことを確認した。正常な版応答とディレクトリでは確認を通る。既存の timeout fixture も新しい確認を経由する。非 PVE を先頭だけ/全試行で模擬する Ansible 経路を追加し、それぞれ次のノードの成功/cluster error の描画まで確認した。ヘッダの status 規則は維持している。
+
+**NIC の fixture**: 一時ディレクトリに bonding_masters ファイル、device の無い仮想インターフェース、device と2本の RX queue を持つ物理 NIC への symlink を混在させた。NIC の `rxq=2,rps=on` がそのまま出ることと、NIC を除くと none になることを確認した。実機に bonding_masters が存在するかは調べていない。
+
+実ホスト・Notion・Slack・Semaphore には触れていない。本番での接続成功、PVE の実値、NIC の実値は再実行後の確認が必要。起動時から存在する未追跡の観測ファイル等は変更していない。stage / commit / push は行っていない。

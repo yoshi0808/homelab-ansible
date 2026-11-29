@@ -219,7 +219,7 @@ def nic_rx(root="/sys/class/net"):
     for nic in sorted(Path(root).iterdir()):
         try:
             (nic / "device").stat()
-        except FileNotFoundError:
+        except (FileNotFoundError, NotADirectoryError):
             continue
         queues = sorted(path for path in (nic / "queues").iterdir() if path.name.startswith("rx-"))
         masks = [(queue / "rps_cpus").read_text(encoding="utf-8").strip() for queue in queues]
@@ -371,8 +371,15 @@ def acl_values():
                    for row in pve_json("/access/acl")), "; ")
 
 
+def require_pve_node():
+    """Reject non-PVE hosts and an unavailable PVE cluster filesystem."""
+    if not PVE_MANAGER.search(run("pveversion")) or not Path("/etc/pve/nodes").is_dir():
+        raise CollectionError("cluster_host_not_pve")
+
+
 def cluster_values():
     """Project only allowlisted API/config facts; token secrets are discarded."""
+    require_pve_node()
     # A stuck API command must reach main's failed observation so Ansible
     # tries the other PVE node. Ordinary per-key failures remain unknown.
     users = observed(pve_json, "/access/users", "--full", "1", propagate_timeout=True)

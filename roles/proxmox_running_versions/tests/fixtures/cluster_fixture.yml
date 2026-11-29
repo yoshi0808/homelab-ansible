@@ -25,7 +25,7 @@
           - (proxmox_running_versions_cluster_observation | default({})) is mapping
           - >-
             ((proxmox_running_versions_cluster_observation | default({})).ok | default(false) | bool)
-            == (lookup('env', 'PRV_CLUSTER_FIXTURE') not in ['unreachable', 'all_timeout'])
+            == (lookup('env', 'PRV_CLUSTER_FIXTURE') not in ['unreachable', 'all_timeout', 'all_not_pve'])
 
     - name: Show fixture observation including type
       ansible.builtin.debug:

@@ -17,6 +17,7 @@ import urllib.error
 import warnings
 from pathlib import Path
 from unittest import mock
+import yaml
 
 
 ROLE = Path(__file__).resolve().parents[1]
@@ -64,7 +65,8 @@ class RunningVersionsLogicTest(unittest.TestCase):
     def test_cluster_tasks_fallback_stop_and_native_types_without_host_io(self):
         for case, attempts, selected in (("first", 1, "fixture-first"), ("fallback", 2, "fixture-second"),
                                          ("malformed", 2, "fixture-second"), ("unreachable", 3, None),
-                                         ("timeout", 2, "fixture-second"), ("all_timeout", 3, None)):
+                                         ("timeout", 2, "fixture-second"), ("all_timeout", 3, None),
+                                         ("not_pve", 2, "fixture-second"), ("all_not_pve", 3, None)):
             environment = os.environ.copy()
             environment.update(ANSIBLE_ROLES_PATH=str(ROLE.parent), PRV_CLUSTER_FIXTURE=case)
             result = subprocess.run([sys.executable, str(ROLE / "tests/cluster_fixture_runner.py"),
@@ -79,12 +81,48 @@ class RunningVersionsLogicTest(unittest.TestCase):
             cluster = json.loads(message.removesuffix(" type=dict"))
             if selected:
                 self.assertEqual(selected, cluster["values"]["collected_on"])
-            if case in ("timeout", "all_timeout"):
+            if case in ("timeout", "all_timeout", "not_pve", "all_not_pve"):
                 nodes, overall, failed = page.normalize({name: observation(name) for name in page.NODES}, "/missing", ROLES, cluster)
                 self.assertEqual(("ok", False), (overall, failed))
                 rendered = page.render_blocks(nodes, "2026-11-29T07:00:00+09:00", overall)
                 self.assertTrue(rendered[-1].startswith("section: cluster_features"))
                 self.assertIn("status: " + ("ok" if selected else "error"), rendered[-1])
+
+    def test_production_play_selects_ssh_for_delegates_and_local_for_localhost(self):
+        production = ROLE.parents[1] / "playbooks/proxmox_running_versions.yml"
+        play = yaml.safe_load(production.read_text())[1]
+        # Preserve the real play's connection keywords and cluster include;
+        # replace only names/paths and publication with local assertions.
+        play["vars_files"] = [str((production.parent / path).resolve()) for path in play["vars_files"]]
+        cluster_task = play["tasks"][0]
+        cluster_task["loop"] = ["fixture-first", "fixture-second"]
+        assertions = yaml.safe_load((ROLE / "tests/fixtures/cluster_fixture.yml").read_text())[0]["tasks"][-2:]
+        play["tasks"] = [cluster_task, *assertions]
+        inventory = {"all": {"hosts": {
+            "localhost": {"ansible_connection": "local"},
+            "fixture-first": {"ansible_host": "fixture-first.invalid"},
+            "fixture-second": {"ansible_host": "fixture-second.invalid"},
+        }}}
+        environment = os.environ.copy()
+        environment.update(ANSIBLE_ROLES_PATH=str(ROLE.parent), ANSIBLE_TRANSPORT="ssh",
+                           PRV_CLUSTER_FIXTURE="fallback", PRV_ASSERT_SSH="1")
+        with tempfile.TemporaryDirectory() as directory:
+            inventory_path, play_path = Path(directory) / "inventory.yml", Path(directory) / "play.yml"
+            inventory_path.write_text(yaml.safe_dump(inventory))
+            command = [sys.executable, str(ROLE / "tests/cluster_fixture_runner.py"), "--check",
+                       "-i", str(inventory_path), str(play_path)]
+            play_path.write_text(yaml.safe_dump([play], sort_keys=False))
+            result = subprocess.run(command, cwd=ROLE.parents[1], text=True, capture_output=True, env=environment, check=False)
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertEqual(2, (result.stdout + result.stderr).count("fixture-attempt-"))
+            self.assertIn("type=dict", result.stdout)
+            # Negative control: the production defect must fail this same
+            # fixture before any command or connection can execute.
+            play["connection"] = "local"
+            play_path.write_text(yaml.safe_dump([play], sort_keys=False))
+            broken = subprocess.run(command, cwd=ROLE.parents[1], text=True, capture_output=True, env=environment, check=False)
+            self.assertNotEqual(0, broken.returncode)
+            self.assertIn("fixture delegate must select ssh", broken.stdout + broken.stderr)
 
     def test_run_timeout_preserves_outputs_and_uses_existing_failure_paths(self):
         with mock.patch.object(collect.subprocess, "run", return_value=subprocess.CompletedProcess(["fixture"], 0, "unchanged\n")) as command:
@@ -111,6 +149,8 @@ class RunningVersionsLogicTest(unittest.TestCase):
         for endpoint in ("/access/users", "/cluster/sdn/zones", "/storage", "/cluster/resources", "/access/acl"):
             def command(argv, **kwargs):
                 self.assertEqual(30, kwargs["timeout"])
+                if argv == ("pveversion",):
+                    return subprocess.CompletedProcess(argv, 0, "pve-manager/9.0.1")
                 if argv[0] == "pvesh":
                     if argv[2] == endpoint:
                         raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
@@ -119,6 +159,7 @@ class RunningVersionsLogicTest(unittest.TestCase):
                 return subprocess.CompletedProcess(argv, 0, "fixture-node")
             with self.subTest(endpoint=endpoint), \
                     mock.patch.object(collect.subprocess, "run", side_effect=command), \
+                    mock.patch.object(Path, "is_dir", return_value=True), \
                     mock.patch.object(collect, "node_config_texts", return_value=[]), \
                     mock.patch.object(collect, "service_state", return_value="inactive"), \
                     mock.patch.object(collect, "ceph_configured", return_value="no"), \
@@ -128,6 +169,47 @@ class RunningVersionsLogicTest(unittest.TestCase):
                     contextlib.redirect_stdout(io.StringIO()) as output:
                 collect.main()
             self.assertEqual({"ok": False, "values": "unknown"}, json.loads(output.getvalue()))
+
+    def test_cluster_guard_rejects_non_pve_before_reading_any_config(self):
+        for version, mount in (("not-pve", True), (FileNotFoundError(), True),
+                               ("pve-manager/9.0.1", False), ("pve-manager/9.0.1", PermissionError())):
+            with self.subTest(version=str(version), mount=str(mount)), \
+                    mock.patch.object(collect, "run", side_effect=version if isinstance(version, Exception) else None,
+                                      return_value=version) as command, \
+                    mock.patch.object(Path, "is_dir", side_effect=mount if isinstance(mount, Exception) else None,
+                                      return_value=mount), \
+                    mock.patch.object(collect, "pve_json", side_effect=AssertionError("must not read API")), \
+                    mock.patch.object(collect, "node_config_texts", side_effect=AssertionError("must not read files")), \
+                    mock.patch.object(collect, "ceph_configured", side_effect=AssertionError("must not infer no Ceph")), \
+                    mock.patch.object(collect, "firewall_enabled", side_effect=AssertionError("must not infer disabled")), \
+                    mock.patch.object(collect, "service_state", side_effect=AssertionError("must not read services")), \
+                    mock.patch.object(sys, "argv", ["collect.py", "pve", "--cluster"]), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                collect.main()
+                command.assert_called_once_with("pveversion")
+            self.assertEqual({"ok": False, "values": "unknown"}, json.loads(output.getvalue()))
+        with mock.patch.object(collect, "run", return_value="pve-manager/9.0.1/fixture\n"), \
+                mock.patch.object(Path, "is_dir", autospec=True, return_value=True) as mount:
+            collect.require_pve_node()
+            mount.assert_called_once_with(Path("/etc/pve/nodes"))
+
+    def test_nic_rx_skips_non_directory_entries_and_keeps_physical_interfaces(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            net, device = root / "net", root / "devices/fixture-eth0"
+            net.mkdir()
+            (net / "bonding_masters").write_text("fixture-bond\n")
+            (net / "lo").mkdir()
+            (device / "device").mkdir(parents=True)
+            (device / "queues/rx-0").mkdir(parents=True)
+            (device / "queues/rx-1").mkdir()
+            (device / "queues/rx-0/rps_cpus").write_text("00000000,00000000\n")
+            (device / "queues/rx-1/rps_cpus").write_text("00000000,00000001\n")
+            (net / "fixture-eth0").symlink_to(device, target_is_directory=True)
+            self.assertEqual("fixture-eth0(rxq=2,rps=on)", collect.nic_rx(net))
+            self.assertEqual("fixture-eth0(rxq=2,rps=on)", collect.observed(collect.nic_rx, net))
+            (net / "fixture-eth0").unlink()
+            self.assertEqual("none", collect.nic_rx(net))
 
     def test_exited_process_esrch_matches_missing_file_without_losing_live_processes(self):
         entries = [types.SimpleNamespace(name="123"), types.SimpleNamespace(name="124")]
@@ -252,6 +334,7 @@ class RunningVersionsLogicTest(unittest.TestCase):
         with mock.patch.object(collect, "run", side_effect=collect.CollectionError("fixture")):
             self.assertEqual("unknown", collect.observed(collect.pve_json, "/access/users"))
         with mock.patch.object(collect, "pve_json", side_effect=collect.CollectionError("fixture")), \
+                mock.patch.object(collect, "require_pve_node"), \
                 mock.patch.object(collect, "run", return_value="fixture-node"):
             cluster = collect.cluster_values()
             for key in ("sdn_zones", "storage", "guests", "pve_users_nonroot", "api_tokens", "acl"):
@@ -272,6 +355,7 @@ class RunningVersionsLogicTest(unittest.TestCase):
         self.assertEqual("none", collect.api_tokens(users[:1]))
         self.assertEqual("unknown", collect.observed(collect.api_tokens, users + [{"userid": "missing@pve"}]))
         with mock.patch.object(collect, "pve_json", return_value=users), \
+                mock.patch.object(collect, "require_pve_node"), \
                 mock.patch.object(collect, "run", return_value="fixture-node\n"), \
                 mock.patch.object(collect, "node_config_texts", return_value=[]), \
                 mock.patch.object(collect, "firewall_enabled", return_value="0"), \

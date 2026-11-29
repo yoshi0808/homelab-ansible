@@ -13,7 +13,7 @@
 
 - name: Render and publish the fixed Proxmox Watch page independently of node reachability
   hosts: localhost
-  connection: local
+  # localhost's inventory connection must not become the delegates' transport.
   gather_facts: false
   vars_files:
     - ../roles/proxmox_patch_apply_node/defaults/main.yml
