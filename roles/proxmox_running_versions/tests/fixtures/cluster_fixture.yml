@@ -1,0 +1,34 @@
+---
+- name: Local cluster orchestration fixture with a mock command action
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Define local decoy delegates
+      ansible.builtin.add_host:
+        name: '{{ item }}'
+        ansible_connection: local
+      loop: [fixture-first, fixture-second, fixture-third]
+      check_mode: false
+
+    - name: Exercise the production cluster tasks with local mocked observations
+      ansible.builtin.include_role:
+        name: proxmox_running_versions
+        tasks_from: cluster
+      loop: [fixture-first, fixture-second, fixture-third]
+      loop_control:
+        loop_var: proxmox_running_versions_cluster_node
+
+    - name: Consume the resulting value and check its native type
+      ansible.builtin.assert:
+        that:
+          - (proxmox_running_versions_cluster_observation | default({})) is mapping
+          - >-
+            ((proxmox_running_versions_cluster_observation | default({})).ok | default(false) | bool)
+            == (lookup('env', 'PRV_CLUSTER_FIXTURE') not in ['unreachable', 'all_timeout'])
+
+    - name: Show fixture observation including type
+      ansible.builtin.debug:
+        msg: >-
+          {{ (proxmox_running_versions_cluster_observation | default({})) | to_json }}
+          type={{ (proxmox_running_versions_cluster_observation | default({})) | type_debug }}

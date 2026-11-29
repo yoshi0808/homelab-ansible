@@ -1,7 +1,7 @@
 ---
 # tester-gate: check-mode-native — --check still collects versions and renders the page, but never reads the Notion token or writes Notion/Slack.
 - name: Collect running package versions without changing nodes
-  hosts: proxmox:control_nodes:radius_servers:monitoring_servers
+  hosts: proxmox:control_nodes:radius_servers:monitoring_servers:dev_nodes
   gather_facts: false
   ignore_unreachable: true
 
@@ -19,6 +19,14 @@
     - ../roles/proxmox_patch_apply_node/defaults/main.yml
 
   tasks:
+    - name: Collect cluster features once with fallback to the other PVE node
+      ansible.builtin.include_role:
+        name: proxmox_running_versions
+        tasks_from: cluster
+      loop: [pve1, pve2]
+      loop_control:
+        loop_var: proxmox_running_versions_cluster_node
+
     - name: Render and publish running Proxmox versions
       ansible.builtin.include_role:
         name: proxmox_running_versions

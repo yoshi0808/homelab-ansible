@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
 """Fixtures for the v2 page contract; no host, Slack, or Notion I/O."""
 import importlib.util
+import contextlib
+import errno
 import gzip
+import io
+import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 import urllib.error
 import warnings
 from pathlib import Path
+from unittest import mock
 
 
 ROLE = Path(__file__).resolve().parents[1]
@@ -25,7 +32,7 @@ notion_spec = importlib.util.spec_from_file_location("proxmox_running_versions_n
 notion = importlib.util.module_from_spec(notion_spec)
 notion_spec.loader.exec_module(notion)
 
-ROLES = {"pve1": "pve", "pve2": "pve", "quory": "qdevice", "authy": "radius", "monnie": "monitoring"}
+ROLES = {"pve1": "pve", "pve2": "pve", "quory": "qdevice", "authy": "radius", "monnie": "monitoring", "ansy": "dev"}
 
 
 def observation(node):
@@ -54,6 +61,288 @@ def observation(node):
 
 
 class RunningVersionsLogicTest(unittest.TestCase):
+    def test_cluster_tasks_fallback_stop_and_native_types_without_host_io(self):
+        for case, attempts, selected in (("first", 1, "fixture-first"), ("fallback", 2, "fixture-second"),
+                                         ("malformed", 2, "fixture-second"), ("unreachable", 3, None),
+                                         ("timeout", 2, "fixture-second"), ("all_timeout", 3, None)):
+            environment = os.environ.copy()
+            environment.update(ANSIBLE_ROLES_PATH=str(ROLE.parent), PRV_CLUSTER_FIXTURE=case)
+            result = subprocess.run([sys.executable, str(ROLE / "tests/cluster_fixture_runner.py"),
+                                     "--check", "-i", "localhost,", "-c", "local",
+                                     str(ROLE / "tests/fixtures/cluster_fixture.yml")],
+                                    cwd=ROLE.parents[1], text=True, capture_output=True, env=environment, check=False)
+            output = result.stdout + result.stderr
+            self.assertEqual(0, result.returncode, output)
+            self.assertEqual(attempts, output.count("fixture-attempt-"), output)
+            self.assertIn("type=dict", output)
+            message = json.loads(re.search(r'"msg": (".*type=dict")', output).group(1))
+            cluster = json.loads(message.removesuffix(" type=dict"))
+            if selected:
+                self.assertEqual(selected, cluster["values"]["collected_on"])
+            if case in ("timeout", "all_timeout"):
+                nodes, overall, failed = page.normalize({name: observation(name) for name in page.NODES}, "/missing", ROLES, cluster)
+                self.assertEqual(("ok", False), (overall, failed))
+                rendered = page.render_blocks(nodes, "2026-11-29T07:00:00+09:00", overall)
+                self.assertTrue(rendered[-1].startswith("section: cluster_features"))
+                self.assertIn("status: " + ("ok" if selected else "error"), rendered[-1])
+
+    def test_run_timeout_preserves_outputs_and_uses_existing_failure_paths(self):
+        with mock.patch.object(collect.subprocess, "run", return_value=subprocess.CompletedProcess(["fixture"], 0, "unchanged\n")) as command:
+            self.assertEqual("unchanged\n", collect.run("fixture", "argument"))
+            command.assert_called_once_with(("fixture", "argument"), text=True, capture_output=True, check=False, timeout=30)
+        with mock.patch.object(collect.subprocess, "run", return_value=subprocess.CompletedProcess(["fixture"], 1, "")):
+            with self.assertRaisesRegex(collect.CollectionError, "^command_failed$"):
+                collect.run("fixture")
+        expired = subprocess.TimeoutExpired("fixture", 30, output="fixture-sensitive", stderr="fixture-sensitive")
+        with mock.patch.object(collect.subprocess, "run", side_effect=expired):
+            with self.assertRaisesRegex(collect.CollectionTimeout, "^command_timeout$"):
+                collect.run("fixture")
+            self.assertEqual("unknown", collect.observed(collect.listening_tcp))
+            with mock.patch.object(collect, "installed_packages", return_value=[]), \
+                    mock.patch.object(collect, "stale_libraries", return_value=[]), \
+                    mock.patch.object(collect, "config_values", return_value={"fixture": "unchanged"}), \
+                    mock.patch.object(collect, "os_release", return_value=("ubuntu-fixture", False)), \
+                    mock.patch.object(sys, "argv", ["collect.py", "dev"]), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                collect.main()
+        self.assertEqual({"ok": False, "error": "command_timeout", "config": {"fixture": "unchanged"}}, json.loads(output.getvalue()))
+
+    def test_timeout_on_each_cluster_api_endpoint_fails_the_observation(self):
+        for endpoint in ("/access/users", "/cluster/sdn/zones", "/storage", "/cluster/resources", "/access/acl"):
+            def command(argv, **kwargs):
+                self.assertEqual(30, kwargs["timeout"])
+                if argv[0] == "pvesh":
+                    if argv[2] == endpoint:
+                        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+                    return subprocess.CompletedProcess(argv, 0, "[]")
+                self.assertEqual(("hostname", "-s"), argv)
+                return subprocess.CompletedProcess(argv, 0, "fixture-node")
+            with self.subTest(endpoint=endpoint), \
+                    mock.patch.object(collect.subprocess, "run", side_effect=command), \
+                    mock.patch.object(collect, "node_config_texts", return_value=[]), \
+                    mock.patch.object(collect, "service_state", return_value="inactive"), \
+                    mock.patch.object(collect, "ceph_configured", return_value="no"), \
+                    mock.patch.object(collect, "firewall_enabled", return_value="0"), \
+                    mock.patch.object(collect, "host_log_levels", return_value="none"), \
+                    mock.patch.object(sys, "argv", ["collect.py", "pve", "--cluster"]), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                collect.main()
+            self.assertEqual({"ok": False, "values": "unknown"}, json.loads(output.getvalue()))
+
+    def test_exited_process_esrch_matches_missing_file_without_losing_live_processes(self):
+        entries = [types.SimpleNamespace(name="123"), types.SimpleNamespace(name="124")]
+        for target in ("comm", "cgroup", "maps", "exe"):
+            results = []
+            for failure in (FileNotFoundError(errno.ENOENT, "fixture"), ProcessLookupError(errno.ESRCH, "fixture")):
+                def proc_text(path, **kwargs):
+                    if path.parent.name == "123" and path.name == target:
+                        raise failure
+                    return {"comm": "fixture-{}\n".format(path.parent.name), "cgroup": "",
+                            "maps": "0-1 r-xp 0 0 0 /usr/lib/fixture.so (deleted)\n"}[path.name]
+                def executable(path):
+                    if "/123/" in path and target == "exe":
+                        raise failure
+                    return "/usr/bin/fixture"
+                deleted = {}
+                with self.subTest(target=target, failure=type(failure).__name__), \
+                        mock.patch.object(collect.os, "scandir", return_value=entries), \
+                        mock.patch.object(collect.os, "geteuid", return_value=0), \
+                        mock.patch.object(Path, "read_text", autospec=True, side_effect=proc_text), \
+                        mock.patch.object(collect.os, "readlink", side_effect=executable):
+                    services = collect.stale_libraries(deleted)
+                self.assertTrue(deleted["readable"])
+                self.assertIn("fixture-124", services[0]["processes"])
+                self.assertIn("fixture-124", deleted["names"])
+                results.append((services, deleted))
+            self.assertEqual(*results)
+
+    def test_v2_node_and_package_bodies_are_unchanged(self):
+        legacy = json.loads((ROLE / "tests/fixtures/v2_blocks.json").read_text())
+        nodes, overall, _ = self.normalized()
+        blocks = page.render_blocks(nodes, "2026-11-14T07:00:01+0900", overall)
+        old_blocks = [block for block in blocks[1:] if not block.startswith("section:")][:-2]
+        self.assertEqual(legacy[1:], old_blocks)
+        self.assertEqual(["schema_version: 3", "node_count: 6"],
+                         [blocks[0].splitlines()[0], blocks[0].splitlines()[-1]])
+        self.assertEqual(legacy[0].splitlines()[1:-1], blocks[0].splitlines()[1:-1])
+
+    @staticmethod
+    def section_lines(blocks):
+        lines, fragments = [], {}
+        for block in blocks:
+            for line in block.splitlines()[2:]:
+                if line.startswith("part:"):
+                    continue
+                if line.startswith("fragment: "):
+                    value = json.loads(line[len("fragment: "):])
+                    index, total = map(int, value["part"].split("/"))
+                    fragments.setdefault(value["line"], {})[index] = value["text"]
+                    if index == total:
+                        self_line = fragments.pop(value["line"])
+                        lines.append("".join(self_line[number] for number in range(1, total + 1)))
+                else:
+                    lines.append(line)
+        if fragments:
+            raise AssertionError("incomplete fragments")
+        return lines
+
+    def test_lossless_sections_split_long_acl_services_and_single_atom(self):
+        lines = ["status: ok", "acl: " + "; ".join("/path{} user:reader@pve PVEAuditor".format(index) for index in range(300)),
+                 "count=1; /usr/lib/test.so -> " + ", ".join("process{}(test.service)".format(index) for index in range(300)),
+                 "single_atom: " + "界\\\"" * 2000, "trailing: none"]
+        for section in ("config", "cluster_features", "services_restart"):
+            blocks = page.section_blocks(section, "node: fixture", lines, always_part=section == "services_restart")
+            self.assertGreater(len(blocks), 1)
+            self.assertEqual(lines, self.section_lines(blocks))
+            self.assertTrue(all(len(block) <= 1900 for block in blocks))
+            for block in blocks:
+                notion.code_block(block)
+
+    def test_full_services_remove_all_v2_caps_and_keep_section_order(self):
+        changed = observation("pve1")
+        services = [{"library": "/usr/lib/" + "x" * 200 + str(index),
+                     "processes": ["process{:03d}{}".format(number, "y" * 90) for number in range(35)]}
+                    for index in range(30)]
+        changed["values"]["services"] = services
+        nodes, overall, _ = self.normalized({"pve1": changed})
+        blocks = page.render_blocks(nodes, "2026-11-14T07:00:01+09:00", overall)
+        full_blocks = [block for block in blocks if block.startswith("section: services_restart\nnode: pve1\n")]
+        full_lines = self.section_lines(full_blocks)
+        self.assertEqual(page._services(changed["values"], full=True).splitlines(), full_lines)
+        self.assertNotIn("(+", "\n".join(full_lines))
+        self.assertIn(services[-1]["processes"][-1], "\n".join(full_lines))
+        self.assertTrue(all(len(block) <= 1900 for block in full_blocks))
+        self.assertTrue(blocks[1].startswith("node: pve1"))
+        self.assertTrue(blocks[2].startswith("part: "))
+        config_index = next(index for index, block in enumerate(blocks) if block.startswith("section: config"))
+        self.assertEqual(3 + len(full_blocks), config_index)
+        self.assertTrue(blocks[-1].startswith("section: cluster_features"))
+        self.assertEqual(len(nodes["pve1"]["package_lines"]), nodes["pve1"]["package_count"])
+        self.assertNotIn("section: services_restart\nnode: pve2", "\n".join(blocks))
+
+    def test_config_and_cluster_errors_do_not_change_node_status(self):
+        nodes, overall, failed = self.normalized()
+        self.assertEqual(("ok", False), (overall, failed))
+        blocks = page.render_blocks(nodes, "2026-11-14T07:00:01+09:00", overall)
+        configs = [block for block in blocks if block.startswith("section: config")]
+        self.assertEqual(6, len(configs))
+        self.assertTrue(all("status: error" in block for block in configs))
+        self.assertIn("section: config\nnode: ansy\nstatus: error", "\n".join(blocks))
+        self.assertIn("status: error", blocks[-1])
+        raw = {key: "none" for key in page.CONFIG_KEYS}
+        raw["collected_at"] = "2026-11-29T07:00:00+09:00"
+        changed = observation("ansy")
+        changed["config"] = raw
+        observations = {node: observation(node) for node in page.NODES}
+        observations["ansy"] = changed
+        cluster = {key: "none" for key in page.CLUSTER_KEYS}
+        nodes, overall, failed = page.normalize(observations, "/missing", ROLES, {"ok": True, "values": cluster})
+        self.assertEqual(("ok", False), (overall, failed))
+        self.assertEqual("ok", nodes["ansy"]["config"]["status"])
+        self.assertEqual("ok", nodes["cluster_features"]["status"])
+
+    def test_optional_command_failures_never_become_none_or_zero(self):
+        with mock.patch.object(collect, "run", side_effect=collect.CollectionError("fixture")), \
+                mock.patch.object(collect, "service_state", side_effect=OSError()), \
+                mock.patch.object(collect, "nic_rx", side_effect=PermissionError()), \
+                mock.patch.object(collect, "optional_text", side_effect=PermissionError()):
+            values = collect.config_values(None, "fixture-time", {})
+            self.assertEqual(tuple(values), page.CONFIG_KEYS)
+            self.assertTrue(all(value == "unknown" for key, value in values.items() if key != "collected_at"))
+        with mock.patch.object(collect, "run", side_effect=collect.CollectionError("fixture")):
+            self.assertEqual("unknown", collect.observed(collect.pve_json, "/access/users"))
+        with mock.patch.object(collect, "pve_json", side_effect=collect.CollectionError("fixture")), \
+                mock.patch.object(collect, "run", return_value="fixture-node"):
+            cluster = collect.cluster_values()
+            for key in ("sdn_zones", "storage", "guests", "pve_users_nonroot", "api_tokens", "acl"):
+                self.assertEqual("unknown", cluster[key])
+        with tempfile.TemporaryDirectory() as directory:
+            missing = Path(directory) / "cluster.fw"
+            self.assertEqual("0", collect.firewall_enabled(missing))
+            missing.write_text("[OPTIONS]\nenable: 1\n[OTHER]\nenable: 0\n")
+            self.assertEqual("1", collect.firewall_enabled(missing))
+            with mock.patch.object(Path, "read_text", side_effect=PermissionError()):
+                self.assertEqual("unknown", collect.observed(collect.firewall_enabled, missing))
+
+    def test_tokens_array_null_missing_and_secret_projection(self):
+        users = [{"userid": "root@pam", "tokens": None},
+                 {"userid": "reader@pve", "tokens": [{"tokenid": "watch", "privsep": 1, "value": "fixture-secret"},
+                                                     {"tokenid": "audit", "privsep": 0}]}]
+        self.assertEqual("reader@pve!watch,reader@pve!audit(no-privsep)", collect.api_tokens(users))
+        self.assertEqual("none", collect.api_tokens(users[:1]))
+        self.assertEqual("unknown", collect.observed(collect.api_tokens, users + [{"userid": "missing@pve"}]))
+        with mock.patch.object(collect, "pve_json", return_value=users), \
+                mock.patch.object(collect, "run", return_value="fixture-node\n"), \
+                mock.patch.object(collect, "node_config_texts", return_value=[]), \
+                mock.patch.object(collect, "firewall_enabled", return_value="0"), \
+                mock.patch.object(collect, "ceph_configured", return_value="no"), \
+                mock.patch.object(collect, "service_state", return_value="inactive"):
+            values = collect.cluster_values()
+        self.assertEqual(tuple(values), page.CLUSTER_KEYS)
+        self.assertNotIn("fixture-secret", json.dumps(values))
+        self.assertEqual("unknown", values["storage"])
+        self.assertNotIn("lxc_oci_hint", values)
+
+    def test_empty_readable_config_files_and_snapshot_secrets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            node = Path(directory) / "fixture-node"
+            (node / "qemu-server").mkdir(parents=True)
+            (node / "qemu-server/test.conf").write_text("ciuser: test\ncipassword: fixture-secret\n[snapshot]\nciuser: old\n")
+            texts = collect.node_config_texts("qemu-server", directory)
+            self.assertEqual(["ciuser: test\ncipassword: fixture-secret"], texts)
+            self.assertEqual("1", collect.config_count(texts, r"^cipassword:"))
+            self.assertEqual([], collect.node_config_texts("lxc", directory))
+            with mock.patch.object(Path, "iterdir", side_effect=PermissionError()):
+                self.assertEqual("unknown", collect.observed(collect.node_config_texts, "lxc", directory))
+
+    def test_collector_main_serializes_config_and_cluster_without_host_io(self):
+        config = {key: "none" for key in page.CONFIG_KEYS}
+        cluster = {key: "none" for key in page.CLUSTER_KEYS}
+        with mock.patch.object(collect, "installed_packages", return_value=[]), \
+                mock.patch.object(collect, "stale_libraries", return_value=[]), \
+                mock.patch.object(collect, "config_values", return_value=config), \
+                mock.patch.object(collect, "collect", return_value=observation("ansy")["values"]), \
+                mock.patch.object(sys, "argv", ["collect.py", "dev"]), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            collect.main()
+        result = json.loads(output.getvalue())
+        self.assertTrue(result["ok"])
+        self.assertEqual(config, result["config"])
+        with mock.patch.object(collect, "cluster_values", return_value=cluster), \
+                mock.patch.object(collect, "collect", side_effect=AssertionError("cluster must not collect versions")), \
+                mock.patch.object(sys, "argv", ["collect.py", "pve", "--cluster"]), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            collect.main()
+        self.assertEqual({"ok": True, "values": cluster}, json.loads(output.getvalue()))
+
+    def test_deleted_process_snapshot_matches_libraries_and_records_exe_only_difference(self):
+        def proc_text(path, **kwargs):
+            name = path.name
+            if name == "comm":
+                return "fixture-daemon\n"
+            if name == "cgroup":
+                return "0::/system.slice/fixture.service\n"
+            return "0-1 r-xp 0 0 0 /usr/lib/fixture.so.1 (deleted)\n"
+        deleted = {}
+        with mock.patch.object(collect.os, "scandir", return_value=[types.SimpleNamespace(name="123")]), \
+                mock.patch.object(collect.os, "geteuid", return_value=0), \
+                mock.patch.object(Path, "read_text", autospec=True, side_effect=proc_text), \
+                mock.patch.object(collect.os, "readlink", return_value="/usr/bin/fixture-daemon"):
+            services = collect.stale_libraries(deleted)
+        self.assertEqual([{"library": "/usr/lib/fixture.so.1", "processes": ["fixture-daemon(fixture.service)"]}], services)
+        self.assertEqual({"names": {"fixture-daemon"}, "readable": True}, deleted)
+        with mock.patch.object(collect.os, "scandir", return_value=[types.SimpleNamespace(name="123")]), \
+                mock.patch.object(collect.os, "geteuid", return_value=0), \
+                mock.patch.object(Path, "read_text", autospec=True,
+                                  side_effect=lambda path, **kwargs: proc_text(path) if path.name != "maps" else ""), \
+                mock.patch.object(collect.os, "readlink", return_value="/usr/bin/fixture-daemon (deleted)"):
+            self.assertEqual([], collect.stale_libraries(deleted))
+        self.assertEqual({"fixture-daemon"}, deleted["names"])
+        with mock.patch.object(collect.os, "scandir", return_value=[types.SimpleNamespace(name="123")]), \
+                mock.patch.object(Path, "read_text", side_effect=PermissionError()):
+            collect.stale_libraries(deleted)
+        self.assertFalse(deleted["readable"])
+
     def run_report_fixture(self, fixture_case, check=True, extra_vars=None, extra_env=None):
         command = ["ansible-playbook"]
         if check:
@@ -85,14 +374,14 @@ class RunningVersionsLogicTest(unittest.TestCase):
         self.assertGreater(len(blocks), len(page.NODES) * 2)
         return nodes, overall, blocks
 
-    def test_fixed_roles_and_keys_render_for_all_five_nodes(self):
+    def test_fixed_roles_and_keys_render_for_all_six_nodes(self):
         nodes, overall, failed = self.normalized()
         self.assertEqual("ok", overall)
         self.assertFalse(failed)
         self.assertEqual(ROLES, {node: nodes[node]["role"] for node in page.NODES})
         self.assertEqual(page.NODE_KEYS, tuple(line.split(":", 1)[0] for line in page.node_block(nodes["pve1"]).splitlines()))
         rendered = page.render_complete(nodes, "2026-11-14T07:00:01+0900", overall)
-        self.assertIn("schema_version: 2", rendered)
+        self.assertIn("schema_version: 3", rendered)
         self.assertLess(rendered.index("node: pve2"), rendered.index("node: quory"))
         self.assertIn("vms_on_old_qemu: n/a", rendered)
         self.assertEqual("count=1; /usr/lib/libz.so -> pveproxy", nodes["pve1"]["services_restart_required"])
@@ -305,7 +594,7 @@ class RunningVersionsLogicTest(unittest.TestCase):
         for check, extra_vars, extra_env in cases:
             result = self.run_report_fixture("normal", check, extra_vars, extra_env)
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-            self.assertIn("schema_version: 2", result.stdout)
+            self.assertIn("schema_version: 3", result.stdout)
             self.assertNotIn("/must-not-be-read", result.stdout + result.stderr)
             self.assertNotIn("fixture-alert", result.stdout)
         _, overall, failed = self.normalized({node: {"status": "unreachable"} for node in page.NODES})
@@ -388,7 +677,7 @@ class RunningVersionsLogicTest(unittest.TestCase):
                     return {"results": [{"id": block_id}]}
                 block_id = path.rsplit("/", 1)[-1]
                 content = body["code"]["rich_text"][0]["text"]["content"]
-                if block_id == self.fail_block and (block_id != "header" or content.startswith("schema_version: 2\nstate: complete")):
+                if block_id == self.fail_block and (block_id != "header" or content.startswith("schema_version: 3\nstate: complete")):
                     raise notion.PublishError("fake_update_failure")
                 self.contents[block_id] = content
                 return {}

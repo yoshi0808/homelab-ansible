@@ -90,7 +90,7 @@ reboot影響を受けないcluster外control nodeからだけ、pve2、pve1、VM
 |---|---|---|
 | safe | `proxmox_healthcheck.yml`、`proxmox_hw_check.yml`、`proxmox_snapshot_check.yml` | read-only状態収集。自動可 |
 | semi-safe | `proxmox_storage_monthly.yml` | ZFS/NVMeのread-only収集、ローカル記録、Notion参照コピー、Slack短報、限定した履歴整理。host/device変更なし。自動可(SB-096〜SB-099) |
-| semi-safe | `proxmox_running_versions.yml` | pve1 / pve2 / quory / authy / monnie の稼働中kernel・package版、再起動待ち、直近apply補助情報のread-only収集と、固定Notionページの上書き。host変更なし。pve1・pve2の一方、またはUbuntu hostの到達不能は継続し、pve1・pve2両方の不達・全hostの不達・必須の収集不能・Notion失敗は非0。自動可 |
+| semi-safe | `proxmox_running_versions.yml` | pve1 / pve2 / quory / authy / monnie / ansy の稼働中kernel・package版、再起動待ち、直近apply補助情報、および構成の事実(待受ポート、削除済みファイルを保持するプロセス、sysctl、NIC設定、ログイン可能ユーザー、PVEのユーザー・APIトークンID・ACL・SDN・ストレージ・ゲスト種別・ファイアウォール設定。秘密値は含めない)のread-only収集と、固定Notionページの上書き。host変更なし。pve1・pve2の一方、またはUbuntu hostの到達不能は継続し、pve1・pve2両方の不達・全hostの不達・必須の収集不能・Notion失敗は非0。自動可 |
 | semi-safe | `proxmox_patch_dryrun.yml` | package metadata更新、simulation、分類。実patchなし。自動可 |
 | controlled apply | `proxmox_evacuate_node.yml`、`proxmox_restore_vm_placement.yml` | guest配置変更。条件付き可 |
 | controlled apply | `proxmox_backup_restore_verify.yml` | backup restore検証。許可、禁止、停止条件の詳細は[proxmox_backup_restore_verify_policy.md](proxmox_backup_restore_verify_policy.md)が正本(本表は自動実行tierの索引のみ)。条件付き可 |

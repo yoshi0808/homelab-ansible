@@ -1,0 +1,27 @@
+---
+- name: Try cluster collection until one PVE node returns an observation
+  when: not ((proxmox_running_versions_cluster_observation | default({})).ok | default(false) | bool)
+  block:
+    - name: Read cluster configuration without changing the selected node
+      ansible.builtin.command:
+        argv: [python3, '-', pve, '--cluster']
+        stdin: "{{ lookup('file', role_path ~ '/files/collect.py') }}"
+      delegate_to: "{{ proxmox_running_versions_cluster_node }}"
+      become: true
+      register: proxmox_running_versions_cluster_result
+      changed_when: false
+      failed_when: false
+      ignore_unreachable: true
+      check_mode: false
+
+    - name: Decode the cluster observation
+      ansible.builtin.set_fact:
+        proxmox_running_versions_cluster_observation: "{{ proxmox_running_versions_cluster_result.stdout | from_json }}"
+      when:
+        - not (proxmox_running_versions_cluster_result.unreachable | default(false) | bool)
+        - (proxmox_running_versions_cluster_result.rc | default(-1)) == 0
+  rescue:
+    - name: Keep malformed cluster output observable and allow the fallback
+      ansible.builtin.set_fact:
+        proxmox_running_versions_cluster_observation:
+          ok: false

@@ -11,6 +11,7 @@ def main():
         "token_file": {"type": "path", "required": True},
         "lock_directory": {"type": "path", "required": True},
         "observations": {"type": "dict", "required": True},
+        "cluster_observation": {"type": "dict", "default": {}},
         "apply_report_dir": {"type": "path", "required": True},
         "node_roles": {"type": "dict", "required": True},
         "suppress": {"type": "bool", "default": True},

@@ -1,12 +1,12 @@
 ---
-- name: Require the five fixed node names
+- name: Require the six fixed node names
   ansible.builtin.assert:
     that:
-      - "proxmox_running_versions_node_roles.keys() | list | sort == ['authy', 'monnie', 'pve1', 'pve2', 'quory']"
-      - "proxmox_running_versions_node_roles.values() | list | sort == ['monitoring', 'pve', 'pve', 'qdevice', 'radius']"
+      - "proxmox_running_versions_node_roles.keys() | list | sort == ['ansy', 'authy', 'monnie', 'pve1', 'pve2', 'quory']"
+      - "proxmox_running_versions_node_roles.values() | list | sort == ['dev', 'monitoring', 'pve', 'pve', 'qdevice', 'radius']"
       - "item in hostvars"
-    fail_msg: proxmox_running_versions requires pve1, pve2, quory, authy, and monnie.
-  loop: [pve1, pve2, quory, authy, monnie]
+    fail_msg: proxmox_running_versions requires pve1, pve2, quory, authy, monnie, and ansy.
+  loop: [pve1, pve2, quory, authy, monnie, ansy]
 
 - name: Build every node observation including unreachable nodes
   ansible.builtin.set_fact:
@@ -17,7 +17,7 @@
       {{ {'status': 'unreachable'}
          if ((hostvars[item].proxmox_running_versions_collect_result | default({})).unreachable | default(false) | bool)
          else (_prv_raw if (_prv_raw | length > 0) else {'status': 'error'}) }}
-  loop: [pve1, pve2, quory, authy, monnie]
+  loop: [pve1, pve2, quory, authy, monnie, ansy]
 
 - name: Define publication suppression before any token or HTTP I/O
   ansible.builtin.set_fact:
@@ -33,6 +33,7 @@
         token_file: "{{ proxmox_running_versions_notion_token_file }}"
         lock_directory: "{{ proxmox_running_versions_lock_dir }}"
         observations: "{{ proxmox_running_versions_observations }}"
+        cluster_observation: "{{ proxmox_running_versions_cluster_observation | default({}) }}"
         apply_report_dir: "{{ proxmox_running_versions_apply_report_dir }}"
         node_roles: "{{ proxmox_running_versions_node_roles }}"
         suppress: "{{ proxmox_running_versions_suppress }}"

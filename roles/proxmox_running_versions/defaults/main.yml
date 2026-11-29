@@ -16,3 +16,4 @@ proxmox_running_versions_node_roles:
   quory: qdevice
   authy: radius
   monnie: monitoring
+  ansy: dev

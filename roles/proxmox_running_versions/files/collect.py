@@ -15,14 +15,22 @@ from zoneinfo import ZoneInfo
 PVE_KERNEL = re.compile(r"^proxmox-kernel-[0-9].*-pve(?:-signed)?$")
 UBUNTU_KERNEL = re.compile(r"^linux-image-[0-9].*$")
 PVE_MANAGER = re.compile(r"^pve-manager/([^/\s]+)", re.MULTILINE)
+COMMAND_TIMEOUT_SECONDS = 30
 
 
 class CollectionError(Exception):
     """An expected failure represented as a static, non-secret code."""
 
 
+class CollectionTimeout(CollectionError):
+    """A bounded command failed; cluster collection can try the other node."""
+
+
 def run(*argv):
-    result = subprocess.run(argv, text=True, capture_output=True, check=False)
+    try:
+        result = subprocess.run(argv, text=True, capture_output=True, check=False, timeout=COMMAND_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        raise CollectionTimeout("command_timeout") from None
     if result.returncode != 0:
         raise CollectionError("command_failed")
     return result.stdout
@@ -114,10 +122,12 @@ def package_records(installed):
     return parse_policy(policy, installed)
 
 
-def stale_libraries():
+def stale_libraries(deleted=None):
     """Match homelab-stale-libs: deleted mappings excluding volatile paths."""
     excluded = ("/memfd:", "/dev/", "/tmp/", "/var/tmp/", "/run/")
     result = defaultdict(set)
+    if deleted is not None:
+        deleted.update(names=set(), readable=os.geteuid() == 0)
     try:
         entries = list(os.scandir("/proc"))
     except OSError as exc:
@@ -135,11 +145,258 @@ def stale_libraries():
                 if len(fields) < 6 or not fields[5].endswith(" (deleted)"):
                     continue
                 library = fields[5][:-10]
+                if deleted is not None and re.search(r"(?:\.so[.0-9]*|/s?bin/[^ ]+)$", library):
+                    deleted["names"].add(name)
                 if library.startswith("/") and not library.startswith(excluded):
                     result[library].add(process)
-        except OSError:
+            if deleted is not None:
+                try:
+                    executable = os.readlink("/proc/{}/exe".format(entry.name))
+                    if executable.endswith(" (deleted)") and not executable.startswith("/memfd:"):
+                        deleted["names"].add(name)
+                except (FileNotFoundError, ProcessLookupError):
+                    pass  # Kernel threads have no exe; exited processes are normal.
+        except (FileNotFoundError, ProcessLookupError):
             continue
+        except OSError:
+            if deleted is not None:
+                deleted["readable"] = False
     return [{"library": library, "processes": sorted(processes)} for library, processes in sorted(result.items())]
+
+
+def observed(function, *args, propagate_timeout=False):
+    """Represent failed optional observations without exposing command output."""
+    try:
+        return function(*args)
+    except CollectionTimeout:
+        if propagate_timeout:
+            raise
+        return "unknown"
+    except (CollectionError, OSError, ValueError, KeyError, TypeError):
+        return "unknown"
+
+
+def joined(values, separator=","):
+    return separator.join(values) or "none"
+
+
+def optional_text(path):
+    """Absence means no setting; permission and I/O errors propagate."""
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+
+
+def service_state(name):
+    # is-active returns nonzero for valid inactive/failed/not-found states too.
+    result = subprocess.run(["systemctl", "is-active", name], text=True, capture_output=True, check=False)
+    value = result.stdout.strip()
+    states = {"active", "reloading", "inactive", "failed", "activating", "deactivating", "maintenance", "unknown"}
+    if value not in states or result.returncode not in (0, 3, 4):
+        raise CollectionError("service_state_unavailable")
+    return value
+
+
+def listening_tcp():
+    groups = [set(), set()]
+    for line in run("ss", "-Hltnp").splitlines():
+        fields = line.split()
+        if len(fields) < 4:
+            raise CollectionError("ss_invalid")
+        address, port = fields[3].rsplit(":", 1)
+        if not port.isdecimal():
+            raise CollectionError("ss_invalid")
+        process = re.search(r'users:\(\("([^"]+)"', line)
+        value = "{}({})".format(port, process.group(1) if process else "?")
+        local = address.startswith("127.") or address in ("[::1]", "::1")
+        groups[int(local)].add(value)
+    return tuple(joined(sorted(group, key=lambda value: (int(value.split("(")[0]), value))) for group in groups)
+
+
+def nic_rx(root="/sys/class/net"):
+    values = []
+    for nic in sorted(Path(root).iterdir()):
+        try:
+            (nic / "device").stat()
+        except FileNotFoundError:
+            continue
+        queues = sorted(path for path in (nic / "queues").iterdir() if path.name.startswith("rx-"))
+        masks = [(queue / "rps_cpus").read_text(encoding="utf-8").strip() for queue in queues]
+        enabled = any(re.search(r"[^0,]", mask) for mask in masks)
+        values.append("{}(rxq={},rps={})".format(nic.name, len(queues), "on" if enabled else "off"))
+    return joined(values)
+
+
+def local_login_users():
+    users = []
+    for row in run("getent", "passwd").splitlines():
+        fields = row.split(":")
+        if len(fields) != 7:
+            raise CollectionError("passwd_invalid")
+        if 1000 <= int(fields[2]) < 65534 and not re.search(r"(?:nologin|false)$", fields[6]):
+            users.append(fields[0])
+    return joined(users)
+
+
+def adm_members():
+    fields = run("getent", "group", "adm").strip().split(":")
+    if len(fields) != 4:
+        raise CollectionError("group_invalid")
+    return fields[3] or "none"
+
+
+def config_values(installed, timestamp, deleted):
+    """Collect the handoff's ordered config keys; never return raw passwd data."""
+    ports = observed(listening_tcp)
+    nfs_versions = observed(optional_text, "/proc/fs/nfsd/versions")
+    packages = dict(installed) if installed is not None else None
+    values = {
+        "collected_at": timestamp,
+        "listening_tcp_external": ports[0] if isinstance(ports, tuple) else "unknown",
+        "listening_tcp_localhost": ports[1] if isinstance(ports, tuple) else "unknown",
+        "processes_with_deleted_files": joined(sorted(deleted["names"])) if deleted.get("readable") else "unknown",
+        "nfs_server": observed(service_state, "nfs-server"),
+        "nfsd_versions": nfs_versions.strip().replace(" ", ",") if nfs_versions else "none",
+    }
+    for key in ("net.ipv4.tcp_syncookies", "net.mptcp.enabled", "net.ipv4.tcp_migrate_req", "kernel.unprivileged_userns_clone"):
+        values[key.replace(".", "_")] = observed(lambda name: run("sysctl", "-n", name).strip() or "unknown", key)
+    values.update({
+        "nic_rx": observed(nic_rx),
+        "local_login_users_nonroot": observed(local_login_users),
+        "adm_group_members": observed(adm_members),
+        "pkg_python3_mako": packages.get("python3-mako", "not-installed") if packages is not None else "unknown",
+        "pkg_nfs_kernel_server": packages.get("nfs-kernel-server", "not-installed") if packages is not None else "unknown",
+    })
+    return values
+
+
+def pve_json(path, *args):
+    value = json.loads(run("pvesh", "get", path, *args, "--output-format", "json"))
+    if not isinstance(value, list) or not all(isinstance(row, dict) for row in value):
+        raise CollectionError("pvesh_invalid")
+    return value
+
+
+def api_tokens(users):
+    values = []
+    for user in users:
+        tokens = user["tokens"]  # Missing is an incompatible response, not zero tokens.
+        if tokens is None:
+            continue
+        if not isinstance(tokens, list):
+            raise CollectionError("tokens_invalid")
+        for token in tokens:
+            token_id = token["tokenid"]
+            privsep = token["privsep"]
+            if not isinstance(token_id, str) or not token_id or privsep not in (0, 1):
+                raise CollectionError("token_invalid")
+            suffix = "(no-privsep)" if privsep == 0 else ""
+            values.append("{}!{}{}".format(user["userid"], token_id, suffix))
+    return joined(values)
+
+
+def node_config_texts(relative, root="/etc/pve/nodes"):
+    texts = []
+    for node in sorted(Path(root).iterdir()):
+        if relative in ("lxc", "qemu-server"):
+            directory = node / relative
+            try:
+                paths = sorted(path for path in directory.iterdir() if path.name.endswith(".conf"))
+            except FileNotFoundError:
+                continue
+            texts.extend(path.read_text(encoding="utf-8").split("\n[", 1)[0] for path in paths)
+        else:
+            text = optional_text(node / relative)
+            if text is not None:
+                texts.append(text)
+    return texts
+
+
+def firewall_enabled(path="/etc/pve/firewall/cluster.fw"):
+    text = optional_text(path)
+    options, value = False, "0"
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if line.startswith("["):
+            options = line == "[OPTIONS]"
+        elif options and line.startswith("enable:"):
+            value = line.split(":", 1)[1].strip()
+            if value not in ("0", "1"):
+                raise CollectionError("firewall_invalid")
+    return value
+
+
+def ceph_configured(path="/etc/pve/ceph.conf"):
+    try:
+        Path(path).stat()
+    except FileNotFoundError:
+        return "no"
+    return "yes"
+
+
+def storage_values(rows):
+    storage = defaultdict(list)
+    for row in rows:
+        storage[row["type"]].append(row["storage"])
+    return joined("{}({})".format(kind, "|".join(sorted(names))) for kind, names in sorted(storage.items()))
+
+
+def guest_values(rows):
+    counts = {"qemu": 0, "lxc": 0}
+    for row in rows:
+        if row["type"] in counts:
+            counts[row["type"]] += 1
+    return "qemu={qemu},lxc={lxc}".format(**counts)
+
+
+def config_count(texts, pattern):
+    if not isinstance(texts, list):
+        return "unknown"
+    return str(sum(bool(re.search(pattern, text, re.MULTILINE)) for text in texts))
+
+
+def host_log_levels():
+    return joined(sorted({line for text in node_config_texts("host.fw")
+                          for line in text.splitlines() if re.match(r"^log_level_(in|out|forward):", line)}))
+
+
+def pve_users(users):
+    return joined(row["userid"] + ("" if row.get("enable", 1) else "(disabled)")
+                  for row in users if row["userid"] != "root@pam")
+
+
+def acl_values():
+    return joined(("{} {}:{} {}".format(row["path"], row["type"], row["ugid"], row["roleid"])
+                   for row in pve_json("/access/acl")), "; ")
+
+
+def cluster_values():
+    """Project only allowlisted API/config facts; token secrets are discarded."""
+    # A stuck API command must reach main's failed observation so Ansible
+    # tries the other PVE node. Ordinary per-key failures remain unknown.
+    users = observed(pve_json, "/access/users", "--full", "1", propagate_timeout=True)
+    lxc = observed(node_config_texts, "lxc")
+    qemu = observed(node_config_texts, "qemu-server")
+    unprivileged = sum(bool(re.search(r"^unprivileged:\s*1\s*$", text, re.MULTILINE)) for text in lxc) if isinstance(lxc, list) else None
+    return {
+        "collected_on": run("hostname", "-s").strip(),
+        "collected_at": datetime.datetime.now(ZoneInfo("Asia/Tokyo")).isoformat(timespec="seconds"),
+        "sdn_zones": observed(lambda: joined("{}:{}".format(row["type"], row["zone"]) for row in pve_json("/cluster/sdn/zones")), propagate_timeout=True),
+        "frr_service": observed(service_state, "frr"),
+        "storage": observed(lambda: storage_values(pve_json("/storage")), propagate_timeout=True),
+        "ceph_cluster_configured": observed(ceph_configured),
+        "guests": observed(lambda: guest_values(pve_json("/cluster/resources", "--type", "vm")), propagate_timeout=True),
+        "lxc_unprivileged": str(unprivileged) if unprivileged is not None else "unknown",
+        "lxc_privileged": str(len(lxc) - unprivileged) if unprivileged is not None else "unknown",
+        "vms_with_cloudinit": config_count(qemu, r"cloudinit|^cicustom:|^ciuser:"),
+        "vms_with_cipassword": config_count(qemu, r"^cipassword:"),
+        "firewall_cluster_enabled": observed(firewall_enabled),
+        "firewall_host_log_levels": observed(host_log_levels),
+        "pve_users_nonroot": observed(pve_users, users) if isinstance(users, list) else "unknown",
+        "api_tokens": observed(api_tokens, users) if isinstance(users, list) else "unknown",
+        "acl": observed(acl_values, propagate_timeout=True),
+    }
 
 
 def history(paths=None):
@@ -235,7 +492,7 @@ def pve_values():
     return values
 
 
-def collect(role):
+def collect(role, installed, services, timestamp):
     os_name, _ = os_release()
     is_pve = role == "pve"
     kernel = run("uname", "-r").strip()
@@ -244,19 +501,17 @@ def collect(role):
         raise CollectionError("kernel_owner_invalid")
     running_version = run("dpkg-query", "-W", "-f=${Version}", owner).strip()
     kernel_rows = run("dpkg-query", "-W", "-f=${db:Status-Abbrev}\t${Package}\t${Version}\n", "*")
-    installed = installed_packages()
+    if not isinstance(installed, list):
+        raise CollectionError("packages_missing")
     values = {
         "os": os_name,
         "kernel_running": kernel,
         "kernel_installed": installed_kernel_version(kernel_rows, is_pve),
         "kernel_reboot_required": str(Path("/run/reboot-required").exists() or newer(installed_kernel_version(kernel_rows, is_pve), running_version)).lower(),
         "packages": package_records(installed),
-        "collected_at": datetime.datetime.now(ZoneInfo("Asia/Tokyo")).isoformat(timespec="seconds"),
+        "collected_at": timestamp,
+        "services": services if isinstance(services, list) else None,
     }
-    try:
-        values["services"] = stale_libraries()
-    except CollectionError:
-        values["services"] = None
     if is_pve:
         values.update(pve_values())
         try:
@@ -267,15 +522,28 @@ def collect(role):
 
 
 def main():
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != "--cluster"):
         print(json.dumps({"ok": False, "error": "role_required"}))
         return
+    if len(sys.argv) == 3:
+        values = observed(cluster_values)
+        print(json.dumps({"ok": isinstance(values, dict), "values": values}))
+        return
+    timestamp = datetime.datetime.now(ZoneInfo("Asia/Tokyo")).isoformat(timespec="seconds")
+    installed = observed(installed_packages)
+    deleted = {}
+    services = observed(stale_libraries, deleted)
+    if not isinstance(services, list):
+        deleted["readable"] = False
+    config = observed(config_values, installed if isinstance(installed, list) else None, timestamp, deleted)
+    result = {"config": config}
     try:
-        print(json.dumps({"ok": True, "values": collect(sys.argv[1])}))
+        result.update(ok=True, values=collect(sys.argv[1], installed, services, timestamp))
     except CollectionError as exc:
-        print(json.dumps({"ok": False, "error": str(exc)}))
+        result.update(ok=False, error=str(exc))
     except (OSError, ValueError, UnicodeError):
-        print(json.dumps({"ok": False, "error": "collection_invalid"}))
+        result.update(ok=False, error="collection_invalid")
+    print(json.dumps(result))
 
 
 if __name__ == "__main__":

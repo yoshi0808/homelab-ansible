@@ -180,6 +180,7 @@ def main():
         "token_file": {"type": "path", "required": True},
         "lock_directory": {"type": "path", "required": True},
         "observations": {"type": "dict", "required": True},
+        "cluster_observation": {"type": "dict", "default": {}},
         "apply_report_dir": {"type": "path", "required": True},
         "node_roles": {"type": "dict", "required": True},
         "suppress": {"type": "bool", "default": True},
@@ -187,7 +188,8 @@ def main():
     updated_at = datetime.now(ZoneInfo("Asia/Tokyo")).isoformat(timespec="seconds")
     try:
         nodes, overall, execution_error = normalize(
-            module.params["observations"], module.params["apply_report_dir"], module.params["node_roles"]
+            module.params["observations"], module.params["apply_report_dir"], module.params["node_roles"],
+            module.params.get("cluster_observation", {})
         )
         body = render_complete(nodes, updated_at, overall)
     except (TypeError, ValueError):

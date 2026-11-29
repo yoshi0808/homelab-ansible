@@ -11,12 +11,51 @@
       quory: qdevice
       authy: radius
       monnie: monitoring
+      ansy: dev
     proxmox_running_versions_notion_page: fixture-page
     proxmox_running_versions_notion_token_file: /must-not-be-read
     proxmox_running_versions_lock_dir: /tmp/proxmox-running-versions-fixture
     proxmox_running_versions_apply_report_dir: /missing
+    fixture_config:
+      collected_at: '2026-11-29T07:00:00+09:00'
+      listening_tcp_external: none
+      listening_tcp_localhost: none
+      processes_with_deleted_files: none
+      nfs_server: inactive
+      nfsd_versions: none
+      net_ipv4_tcp_syncookies: '1'
+      net_mptcp_enabled: '1'
+      net_ipv4_tcp_migrate_req: '0'
+      kernel_unprivileged_userns_clone: '1'
+      nic_rx: none
+      local_login_users_nonroot: fixture-user
+      adm_group_members: none
+      pkg_python3_mako: not-installed
+      pkg_nfs_kernel_server: not-installed
+    fixture_cluster:
+      ok: true
+      values:
+        collected_on: fixture-node
+        collected_at: '2026-11-29T07:00:00+09:00'
+        sdn_zones: none
+        frr_service: inactive
+        storage: 'dir(local)'
+        ceph_cluster_configured: 'no'
+        guests: 'qemu=0,lxc=0'
+        lxc_unprivileged: '0'
+        lxc_privileged: '0'
+        vms_with_cloudinit: '0'
+        vms_with_cipassword: '0'
+        firewall_cluster_enabled: '0'
+        firewall_host_log_levels: none
+        pve_users_nonroot: none
+        api_tokens: none
+        acl: none
+    proxmox_running_versions_cluster_observation: >-
+      {{ {} if fixture_case in ['pve_unreachable', 'all_unreachable'] else fixture_cluster }}
     fixture_observation:
       ok: true
+      config: '{{ fixture_config }}'
       values:
         os: debian-13
         kernel_running: 6.14.0-1-pve
@@ -57,7 +96,7 @@
                  or (fixture_case == 'pve_unreachable' and item in ['pve1', 'pve2'])
                  or fixture_case == 'all_unreachable')
              else {} }}
-      loop: [pve1, pve2, quory, authy, monnie]
+      loop: [pve1, pve2, quory, authy, monnie, ansy]
       check_mode: false
 
     - name: Execute the production report task against fixture observations

@@ -1,11 +1,11 @@
-"""Pure rendering and report parsing for the Proxmox Watch v2 page."""
+"""Pure rendering and report parsing for the Proxmox Watch v3 page."""
 import datetime
 import json
 import re
 from pathlib import Path
 
 
-NODES = ("pve1", "pve2", "quory", "authy", "monnie")
+NODES = ("pve1", "pve2", "quory", "authy", "monnie", "ansy")
 PVE_NODES = ("pve1", "pve2")
 NODE_KEYS = (
     "node", "status", "os", "role", "repo", "kernel_running",
@@ -25,6 +25,19 @@ PACKAGE_BLOCK_LIMIT = 1900
 NODE_BLOCK_LIMIT = 1900
 SERVICE_LINE_LIMIT = 20
 UPGRADE_LINE_LIMIT = 40
+CONFIG_KEYS = (
+    "collected_at", "listening_tcp_external", "listening_tcp_localhost",
+    "processes_with_deleted_files", "nfs_server", "nfsd_versions",
+    "net_ipv4_tcp_syncookies", "net_mptcp_enabled", "net_ipv4_tcp_migrate_req",
+    "kernel_unprivileged_userns_clone", "nic_rx", "local_login_users_nonroot",
+    "adm_group_members", "pkg_python3_mako", "pkg_nfs_kernel_server",
+)
+CLUSTER_KEYS = (
+    "collected_on", "collected_at", "sdn_zones", "frr_service", "storage",
+    "ceph_cluster_configured", "guests", "lxc_unprivileged", "lxc_privileged",
+    "vms_with_cloudinit", "vms_with_cipassword", "firewall_cluster_enabled",
+    "firewall_host_log_levels", "pve_users_nonroot", "api_tokens", "acl",
+)
 
 
 def unknown_apply():
@@ -155,7 +168,7 @@ def upgraded_after(history, timestamp):
         return "unknown"
 
 
-def _services(values):
+def _services(values, full=False):
     raw = values.get("services") if isinstance(values, dict) else None
     if raw is None or not isinstance(raw, list):
         return "unknown"
@@ -168,14 +181,14 @@ def _services(values):
             return "unknown"
         # A proc comm/unit can be unexpectedly long; reserve room for the
         # fixed node keys before the later per-library line-count cap.
-        process_values = [value[:80] for value in sorted(processes)]
-        shown = process_values[:10]
+        process_values = [value if full else value[:80] for value in sorted(processes)]
+        shown = process_values if full else process_values[:10]
         if len(process_values) > len(shown):
             shown.append("(+{} more)".format(len(process_values) - len(shown)))
-        lines.append("{} -> {}".format(item["library"][:160], ", ".join(shown)))
+        lines.append("{} -> {}".format(item["library"] if full else item["library"][:160], ", ".join(shown)))
     if not lines:
         return "none"
-    rendered = capped_lines(sorted(lines), SERVICE_LINE_LIMIT)
+    rendered = sorted(lines) if full else capped_lines(sorted(lines), SERVICE_LINE_LIMIT)
     return "count={}; {}".format(len(lines), rendered[0]) + ("\n" + "\n".join(rendered[1:]) if len(rendered) > 1 else "")
 
 
@@ -187,7 +200,7 @@ def _unknown_node(node, role, status):
     return result
 
 
-def normalize(observations, apply_report_dir, node_roles):
+def normalize(observations, apply_report_dir, node_roles, cluster_observation=None):
     """Fail closed, adding every fixed key and package block deterministically."""
     nodes = {}
     for node in NODES:
@@ -221,6 +234,7 @@ def normalize(observations, apply_report_dir, node_roles):
                   "kernel_running": values["kernel_running"], "kernel_installed": values["kernel_installed"],
                   "kernel_reboot_required": values["kernel_reboot_required"],
                   "services_restart_required": _services(values),
+                  "services_full": _services(values, full=True),
                   "pve_manager": values.get("pve_manager", "unknown") if is_pve else "n/a",
                   "vms_on_old_qemu": values.get("vms_on_old_qemu", "unknown") if is_pve else "n/a",
                   "collected_at": values["collected_at"], "package_lines": lines, "package_count": len(lines)}
@@ -232,6 +246,14 @@ def normalize(observations, apply_report_dir, node_roles):
             result.update({key: "n/a" for key in APPLY_KEYS})
             result["last_apply_upgraded"] = "n/a"
         nodes[node] = result
+    for name in NODES:
+        raw = observations.get(name, {}) if isinstance(observations, dict) else {}
+        config = raw.get("config") if isinstance(raw, dict) and nodes[name]["status"] == "ok" else None
+        nodes[name]["config"] = section_values(config, CONFIG_KEYS)
+    cluster = None
+    if isinstance(cluster_observation, dict) and cluster_observation.get("ok") is True:
+        cluster = cluster_observation.get("values")
+    nodes["cluster_features"] = section_values(cluster, CLUSTER_KEYS)
     statuses = [nodes[node]["status"] for node in NODES]
     pve_unavailable = all(nodes[node]["status"] != "ok" for node in PVE_NODES)
     execution_error = "error" in statuses or pve_unavailable or all(status != "ok" for status in statuses)
@@ -284,15 +306,96 @@ def node_block(node):
 
 
 def header_block(state, updated_at, status):
-    return "\n".join(("schema_version: 2", "state: " + state, "updated_at: " + updated_at,
-                      "status: " + status, "node_count: 5"))
+    return "\n".join(("schema_version: 3", "state: " + state, "updated_at: " + updated_at,
+                      "status: " + status, "node_count: 6"))
+
+
+def section_values(raw, keys):
+    valid = isinstance(raw, dict) and all(
+        isinstance(raw.get(key), str) and raw[key] and "\n" not in raw[key] and "\r" not in raw[key] for key in keys
+    )
+    return {"status": "ok" if valid else "error", **{
+        key: raw[key] if valid else "unknown" for key in keys
+    }}
+
+
+def fragment_line(line, number, budget):
+    """Losslessly split at element separators, with a fallback for huge atoms."""
+    def encoded(text, part):
+        return "fragment: " + json.dumps({"line": number, "part": part, "text": text}, ensure_ascii=False)
+
+    # Reserve fixed-width part metadata before deciding fragment boundaries.
+    def fits(text):
+        return len(encoded(text, "9999999999/9999999999")) <= budget
+
+    # Commas inside storage/NIC parentheses are not element boundaries.
+    boundaries, depth = [], 0
+    for index, char in enumerate(line):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth = max(0, depth - 1)
+        elif depth == 0 and char in (",", ";", "|"):
+            end = index + 1
+            while end < len(line) and line[end] == " ":
+                end += 1
+            boundaries.append(end)
+    chunks, start = [], 0
+    while start < len(line):
+        low, high = start, len(line)
+        while low < high:
+            middle = (low + high + 1) // 2
+            if fits(line[start:middle]):
+                low = middle
+            else:
+                high = middle - 1
+        if low == start:
+            raise ValueError("section_metadata_too_large")
+        end = max((point for point in boundaries if start < point <= low), default=low)
+        chunks.append(line[start:end])
+        start = end
+    return [encoded(chunk, "{}/{}".format(index, len(chunks))) for index, chunk in enumerate(chunks, 1)]
+
+
+def section_blocks(section, identity, lines, always_part=False):
+    prefix = "section: {}\n{}\n".format(section, identity)
+    whole = prefix + "\n".join(lines)
+    if not always_part and len(whole) <= NODE_BLOCK_LIMIT:
+        return [whole]
+    # At most 100 managed blocks can be published. Ten digits comfortably
+    # reserve metadata even for a preview much larger than publish accepts.
+    budget = NODE_BLOCK_LIMIT - len(prefix) - len("part: 9999999999/9999999999\n")
+    expanded = []
+    for number, line in enumerate(lines, 1):
+        expanded.extend([line] if len(line) <= budget else fragment_line(line, number, budget))
+    groups, current = [], []
+    for line in expanded:
+        if current and len("\n".join(current + [line])) > budget:
+            groups.append(current)
+            current = []
+        current.append(line)
+    if current:
+        groups.append(current)
+    return [prefix + "part: {}/{}\n".format(index, len(groups)) + "\n".join(group)
+            for index, group in enumerate(groups, 1)]
 
 
 def render_blocks(nodes, updated_at, overall, state="complete"):
     blocks = [header_block(state, updated_at, overall)]
     for name in NODES:
-        blocks.append(node_block(nodes[name]))
+        block = node_block(nodes[name])
+        blocks.append(block)
         blocks.extend(package_blocks(nodes[name].get("package_lines", [])))
+        full = nodes[name].get("services_full", "unknown")
+        shown = block.split("services_restart_required: ", 1)[1].split("\nlast_apply_at:", 1)[0]
+        if full not in ("unknown", "none") and shown != full:
+            blocks.extend(section_blocks("services_restart", "node: " + name, full.splitlines(), always_part=True))
+        config = nodes[name].get("config", section_values(None, CONFIG_KEYS))
+        blocks.extend(section_blocks("config", "node: " + name,
+                                     ["status: " + config["status"]] + ["{}: {}".format(key, config[key]) for key in CONFIG_KEYS]))
+    cluster = nodes.get("cluster_features", section_values(None, CLUSTER_KEYS))
+    blocks.extend(section_blocks("cluster_features", "scope: cluster",
+                                 ["status: " + cluster["status"]] + ["{}: {}".format(key, cluster[key]) for key in CLUSTER_KEYS]))
     return blocks
 
 
