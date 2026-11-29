@@ -17,8 +17,6 @@
 
 **古いkernelの自動削除(`docs/ai/reviews/proxmox_old_kernel_cleanup/`): 本番初回の観測待ち**。2026-11-28にcommit。kernelの更新で再起動する最初の週次パッチで、Coordinatorが次を確かめる: 各nodeの残ったkernelが `proxmox-boot-tool kernel list` と一致する(`pkg-list` / `kernel-status`)、完了通知の削除結果、purgeの所要時間とhook出力、通知本文の長さ。確かめたら案件をAuditorで閉じる。
 
-**稼働バージョンページ v3(`docs/ai/reviews/proxmox_running_versions_v3/`): 本番初回の観測待ち**。2026-11-29にcommit。次の07:00の定期実行(または手動1回)で、Coordinatorが AC1・AC3〜AC6 をページで確かめ、Notionの「Proxmox Watch: キー一覧」ページを v3 に更新して(AC8)、案件をAuditorで閉じる。
-
 ## Next(着手候補) — 工程・体制
 
 | 項目 | 内容 | 根拠 |
