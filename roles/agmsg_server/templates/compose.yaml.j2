@@ -12,10 +12,20 @@
 #   4. POSTGRES_PASSWORD / DATABASE_URL come from an ansible-generated,
 #      repo-external secret (loaded via the .env file next to this compose
 #      file) instead of the upstream literal `agmsg-local-only`.
+#   5. `logging` caps the json-file log on both services. Without it the
+#      server's per-request access log grew unbounded (8.9GB by 2026-12-02)
+#      and filled ansy's root filesystem.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "3"
+
 services:
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
+    logging: *default-logging
     environment:
       POSTGRES_DB: agmsg
       POSTGRES_USER: agmsg
@@ -31,6 +41,7 @@ services:
   server:
     build: {{ agmsg_server_src_dir }}/server
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       postgres:
         condition: service_healthy
