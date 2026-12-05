@@ -11,7 +11,7 @@
 
 ## Now(進行中)
 
-**Semaphore 2.20.23(`docs/ai/reviews/semaphore_upgrade_2_20/`): ansy・quory とも版上げ済み、観測待ち**。2026-12-05。残りは2点で、Coordinator が dispatch で証拠を取り、Tester が判定する(requirement R6 の表): ①版上げ後の最初の Semaphore 定期ジョブ群の成否(2026-12-06 00:05 以降) ②版上げ後に最初に生じた失敗ジョブで障害捕捉の bundle が作られること(失敗が出るまで持ち越す)。揃ったら Tester の判定を経て Auditor で閉じる。
+**Semaphore 2.20.23(`docs/ai/reviews/semaphore_upgrade_2_20/`): ansy・quory とも版上げ済み、観測待ち**。2026-12-05。最初の定期ジョブ群は 2026-12-06 に9件とも成功した(`_013`)。残りは、版上げ後に最初に生じた失敗ジョブで障害捕捉の bundle が作られることの観測だけで、失敗が出るまで持ち越す。Coordinator が dispatch(`bundle-list` / `bundle-show`)で証拠を取り、揃ったら Tester の判定を経て Auditor で閉じる(requirement R6 の表)。
 
 ## Next(着手候補) — 工程・体制
 
