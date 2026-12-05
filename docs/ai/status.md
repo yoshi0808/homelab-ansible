@@ -17,6 +17,7 @@
 
 | 項目 | 内容 | 根拠 |
 |---|---|---|
+| **耐量子暗号の棚卸し(急がない)** | homelabの暗号の経路を、**鍵交換(通信の秘匿。今盗まれて後で解読されうるため先に効く)** と **署名・認証(量子計算機が実用になる前に替えれば間に合う。YubiKey・パスキー・CA・SSH鍵は業界の対応待ち)** に分けて一覧にし、移せるところから移す。**最もリスクが高いのはインターネットに出ている Sophos の VPN**(鍵は RSA 4096)で、まず VPN の鍵交換の方式(IKE の DH グループ / TLS の group)を確かめる。authy の RADIUS(EAP-TLS)と Wi-Fi の暗号化(WPA3 の行方を含む)は、インターネットから直接狙われないため一段低い。2026-12-06 の実測では、ansy から quory / pve1 / monnie / authy / GitHub への SSH は `mlkem768x25519-sha256`、quory・pve1 の HTTPS は TLS 1.3 `X25519MLKEM768` で、鍵交換は既に耐量子との組み合わせになっている。未測定は VPN、RADIUS、UniFi / CloudKey、Grafana / Loki、NAS への経路 | Yoshinobu表明(2026-12-06)。Chrome の P-256 CA 不信任の発表(2026-12-03)を受けた会話から |
 | **Policy改訂案(playbook一覧・Policy監査の仕分けC)** | 実装にPolicyの記述が追随していない、または両立しない約20件(SB-025の判定の並びを含む)。改訂案を起こしてYoshinobuが判断する(Yoshinobu了承、2026-09-26)。**実装側を直す案件2〜5(Proxmoxパッチの判定と停止 / 障害捕捉の書き込み / ubuntu系 / 小粒の束)も同じ集約から起こす**。急がない | `docs/ai/reviews/playbook_catalog_policy_audit/2026-09-26_005_summary.md` |
 | **Loki検索結果のIPアドレスをマスクする** | 開発・運用の調査語彙(`recovery-loki-helper`)が返す本文のIPアドレスを、返す段階で伏せる(Lokiへの取り込み前に伏せる案は、sshdの接続元やWi-Fi端末のIPなどIPしか手がかりが無いログが多く、調査ができなくなるため採らない。Yoshinobu、2026-10-05)。repoと会話へIPが書き写される経路を塞ぐのが目的。上の2案件の配備後に着手する | Yoshinobu表明(2026-10-05) |
 | **規範監査の残余(小粒3点)** | 2026-08-25の横断監査は第1束・第2束とも実施済みでクローズ(Auditor受入=`_014`)。残るのは①findings 3本の「未確認」節のうち巻き取られていない項目 ②C3-3(現在は一致している複製群の扱い) ③credential保管pathの2Policy間のねじれ(`_013`のCoordinator判断節)。いずれも急がない。次の監査サイクルでまとめて判断する | 案件記録 `docs/ai/reviews/norm_docs_audit/` |
