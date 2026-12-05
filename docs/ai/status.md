@@ -15,6 +15,8 @@
 
 **月次full-upgradeでauthy / monnieのhealthcheck WARNINGを通知する(`docs/ai/reviews/ubuntu_full_upgrade_warning_drop/`): 次の月次自動発火の観測待ち**。2026-10-12にcommit `30da754`。次の月次の自動発火で、authyかmonnieのhealthcheckが `WARNING` を出したら、Slackの通知にその項目が載ることをCoordinatorが確かめる。`WARNING` が出なかった月は観測にならないので、出る月まで持ち越す。
 
+**Semaphore 2.20.23(`docs/ai/reviews/semaphore_upgrade_2_20/`): ansy・quory とも版上げ済み、観測待ち**。2026-12-05。残りは2点で、Coordinator が dispatch で証拠を取り、Tester が判定する(requirement R6 の表): ①版上げ後の最初の Semaphore 定期ジョブ群の成否(2026-12-06 00:05 以降) ②版上げ後に最初に生じた失敗ジョブで障害捕捉の bundle が作られること(失敗が出るまで持ち越す)。揃ったら Tester の判定を経て Auditor で閉じる。
+
 ## Next(着手候補) — 工程・体制
 
 | 項目 | 内容 | 根拠 |
