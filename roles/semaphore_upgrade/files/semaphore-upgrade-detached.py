@@ -163,7 +163,7 @@ def version(binary):
 
 
 def counts(db_path):
-    with sqlite3.connect(f"file:{db_path}?mode=ro", uri=True) as conn:
+    with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)) as conn:
         return {
             "templates": conn.execute("select count(*) from project__template").fetchone()[0],
             "schedules": conn.execute("select count(*) from project__schedule").fetchone()[0],
@@ -174,9 +174,29 @@ def counts(db_path):
 
 
 def sqlite_backup(source, destination):
-    with sqlite3.connect(f"file:{source}?mode=ro", uri=True) as src:
-        with sqlite3.connect(destination) as dst:
+    # Connection.__exit__ only ends a transaction; it does not close the DB.
+    # Retained connections can keep the service's WAL open across stop/restore.
+    with closing(sqlite3.connect(f"file:{source}?mode=ro", uri=True)) as src:
+        with closing(sqlite3.connect(destination)) as dst:
             src.backup(dst)
+
+
+def restore_database(cfg, snapshot):
+    """Replace a standalone backup after stop() and with no local DB handles."""
+    target = pathlib.Path(cfg["db"])
+    temporary = target.with_name(target.name + ".upgrade-restore")
+    try:
+        # Prepare the entire replacement before discarding the stopped DB's WAL.
+        shutil.copy2(snapshot, temporary)
+        os.chown(temporary, int(cfg["db_uid"]), int(cfg["db_gid"]))
+        os.chmod(temporary, int(cfg["db_mode"], 8))
+        # These sidecars belong to the displaced DB, never to the snapshot.
+        # Replaying them over an older schema can corrupt an otherwise valid DB.
+        for suffix in ("-wal", "-shm"):
+            pathlib.Path(str(target) + suffix).unlink(missing_ok=True)
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def http_ok(url):
@@ -259,15 +279,13 @@ def restore(cfg):
     shutil.copy2(pathlib.Path(cfg["backup_dir"]) / "semaphore.bin", cfg["binary"])
     saved_db = pathlib.Path(cfg["backup_dir"]) / "semaphore-final.db"
     saved_db_mtime = saved_db.stat().st_mtime
-    shutil.copy2(saved_db, cfg["db"])
+    restore_database(cfg, saved_db)
     # Record the snapshot timestamp from the file that was actually restored.
     # Do this immediately after the copy so later recovery errors cannot hide a
     # ledger rewind that has already happened.
     cfg["ledger_restored_at"] = datetime.fromtimestamp(
         saved_db_mtime, timezone(timedelta(hours=9))
     ).isoformat(timespec="seconds")
-    os.chown(cfg["db"], int(cfg["db_uid"]), int(cfg["db_gid"]))
-    os.chmod(cfg["db"], int(cfg["db_mode"], 8))
     start_and_verify(
         cfg,
         cfg["current_version"],
@@ -421,9 +439,7 @@ def main():
                 stop(cfg["service"])
                 current = pathlib.Path(cfg["pre_rollback_dir"])
                 shutil.copy2(current / "semaphore.bin", cfg["binary"])
-                shutil.copy2(current / "semaphore.db", cfg["db"])
-                os.chown(cfg["db"], int(cfg["db_uid"]), int(cfg["db_gid"]))
-                os.chmod(cfg["db"], int(cfg["db_mode"], 8))
+                restore_database(cfg, current / "semaphore.db")
                 start_and_verify(
                     cfg,
                     rollback_recovery["version"],
