@@ -24,22 +24,8 @@
       qnetd: "{{ ubuntu_ipv6_disable_after | ubuntu_ipv6_qnetd }}"
   when: ubuntu_ipv6_disable_rollback | bool
 
-- name: Collect fresh IPv4 SSH, HTTP responses, and monnie syslog delivery
-  ansible.builtin.command:
-    argv: [/usr/bin/python3, -c, "{{ lookup('ansible.builtin.file', role_path + '/files/controller.py') }}"]
-    stdin: >-
-      {{ ubuntu_ipv6_disable_connection | combine({
-        'http': ubuntu_ipv6_disable_http.get(inventory_hostname, []) if not ubuntu_ipv6_disable_rollback | bool else [],
-        'syslog': inventory_hostname == 'monnie' and not ubuntu_ipv6_disable_rollback | bool}) | to_json }}
-  delegate_to: localhost
-  become: false
-  check_mode: false
-  changed_when: false
-  register: ubuntu_ipv6_disable_controller_after_raw
-
-- name: Parse controller IPv4 evidence
-  ansible.builtin.set_fact:
-    ubuntu_ipv6_disable_controller_after: "{{ ubuntu_ipv6_disable_controller_after_raw.stdout | from_json }}"
+- name: Collect IPv4 evidence from the configured observation locations
+  ansible.builtin.include_tasks: ipv4.yml
 
 # Use the existing SAFE collector verbatim over stdin: its usual check.yml
 # deploys it first, which would violate verify's no-configuration-write contract.

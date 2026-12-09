@@ -1,5 +1,6 @@
 #!/usr/bin/python3
-"""Controller-side IPv4 observations. No SSH multiplexing or shell expansion."""
+"""IPv4 observations on the controller or via the existing Ansible connection."""
+import http.client
 import json
 import os
 import re
@@ -12,6 +13,69 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+
+
+def http_opener():
+    # Never follow redirects to DNS/IPv6 or use environment proxies.
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+
+
+def observe_http(address, endpoints, location):
+    result = []
+    opener = http_opener()
+    for endpoint in endpoints:
+        entry = dict(endpoint=endpoint, location=location, status=0)
+        try:
+            with opener.open('http://' + address + ':' + endpoint, timeout=8) as response:
+                entry['status'] = response.status
+        except urllib.error.HTTPError as error:
+            entry['status'] = error.code
+        except (OSError, ValueError, urllib.error.URLError, http.client.HTTPException) as error:
+            entry['error'] = type(error).__name__ + ': ' + str(error)
+        result.append(entry)
+    return result
+
+
+def match_syslog(address, evidence, location):
+    result = dict(evidence, query_location=location, matched_lines=0)
+    if not evidence.get('sent'):
+        result['error'] = evidence.get('error', 'Syslog test line was not sent')
+        return result
+    token = evidence['token']
+    query = '{job=~".+"} |= "' + token + '"'
+    url = 'http://' + address + ':3100/loki/api/v1/query_range?' + urllib.parse.urlencode(
+        dict(query=query, start=str(time.time_ns() - 60_000_000_000), limit='20'))
+    opener = http_opener()
+    for attempt in range(15):
+        try:
+            with opener.open(url, timeout=5) as response:
+                payload = json.load(response)
+            matches = [line for stream in payload['data']['result']
+                       for _, line in stream['values'] if token in line]
+            result['matched_lines'] = len(matches)
+            if matches:
+                break
+        except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError, http.client.HTTPException) as error:
+            # A failed query is evidence, even if an earlier HTTP probe worked.
+            result['error'] = type(error).__name__ + ': ' + str(error)
+            break
+        if attempt < 14:
+            time.sleep(2)
+    return result
+
+
+def observe_target(data):
+    address = data['address']
+    # The address was resolved by the controller, just like fresh SSH. Require
+    # an IPv4 literal; target-side DNS and loopback are not fallback routes.
+    socket.inet_pton(socket.AF_INET, address)
+    result = dict(address=address, http=observe_http(address, data['http'], 'target'))
+    if data.get('syslog') is not None:
+        result['syslog'] = match_syslog(address, data['syslog'], 'target')
+    return result
 
 
 def observe(data):
@@ -49,46 +113,36 @@ def observe(data):
     command = '/bin/true' if not marker else 'sudo -n -- /usr/bin/test -f ' + shlex.quote(marker)
     deadline = time.monotonic() + data.get('wait', 10)
     while True:
-        ssh = subprocess.run(argv + [command], capture_output=True, text=True, timeout=15)
+        try:
+            ssh = subprocess.run(argv + [command], capture_output=True, text=True, timeout=15)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            # Recovery/preflight callers have no HTTP request list. Keep
+            # their existing exception and retry behavior unchanged.
+            if 'http' not in data:
+                raise
+            ssh = subprocess.CompletedProcess(argv, 1, stderr=str(error))
         if ssh.returncode == 0 or time.monotonic() >= deadline:
             break
         time.sleep(2)
     result = dict(address=address, ssh=dict(rc=ssh.returncode, stderr=ssh.stderr), http=[])
-    # Do not follow redirects to a DNS name or IPv6: record the actual IPv4 response.
-    class NoRedirect(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, req, fp, code, msg, headers, newurl):
-            return None
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
-    for endpoint in data.get('http', []):
-        url = 'http://' + address + ':' + endpoint
-        try:
-            with opener.open(url, timeout=8) as response:
-                status = response.status
-        except urllib.error.HTTPError as error:
-            status = error.code
-        except (OSError, urllib.error.URLError) as error:
-            result['http'].append(dict(endpoint=endpoint, status=0, error=str(error)))
-            continue
-        result['http'].append(dict(endpoint=endpoint, status=status))
+    result['http'] = observe_http(address, data.get('http', []), 'controller')
     if data.get('syslog'):
-        token = 'ubuntu-ipv6-disable-' + uuid.uuid4().hex
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-            sock.sendto(('<14>1 - ipv6-guard ipv6-probe - - - ' + token).encode(), (address, 514))
-        # Query all streams: deployments may give syslog streams different jobs.
-        query = '{job=~".+"} |= "' + token + '"'
-        url = 'http://' + address + ':3100/loki/api/v1/query_range?' + urllib.parse.urlencode(
-            dict(query=query, start=str(time.time_ns() - 60_000_000_000), limit='20'))
-        matches = []
-        for _ in range(15):
-            with opener.open(url, timeout=5) as response:
-                payload = json.load(response)
-            matches = [line for stream in payload['data']['result'] for _, line in stream['values'] if token in line]
-            if matches:
-                break
-            time.sleep(2)
-        result['syslog'] = dict(token=token, matched_lines=len(matches))
+        evidence = dict(token='ubuntu-ipv6-disable-' + uuid.uuid4().hex,
+                        send_location='controller', sent=False, matched_lines=0)
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.sendto(('<14>1 - ipv6-guard ipv6-probe - - - ' + evidence['token']).encode(), (address, 514))
+            evidence['sent'] = True
+        except OSError as error:
+            evidence['error'] = str(error)
+        result['syslog'] = (match_syslog(address, evidence, 'controller')
+                            if data.get('loki_location', 'controller') == 'controller' else evidence)
     print(json.dumps(result))
 
 
 if __name__ == '__main__':
-    observe(json.load(sys.stdin))
+    request = json.load(sys.stdin)
+    if request.get('action') == 'target':
+        print(json.dumps(observe_target(request)))
+    else:
+        observe(request)

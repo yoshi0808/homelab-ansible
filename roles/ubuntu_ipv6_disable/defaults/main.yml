@@ -20,3 +20,12 @@ ubuntu_ipv6_disable_http:
   ansy: ['8788/', '3000/']
   monnie: ['3000/api/health', '3100/ready', '9090/-/healthy', '9130/metrics']
   quory: ['3000/']
+# Missing entries use controller, preserving the existing route for overrides.
+ubuntu_ipv6_disable_http_location:
+  monnie:
+    '3000/api/health': controller
+    '3100/ready': target
+    '9090/-/healthy': target
+    '9130/metrics': target
+ubuntu_ipv6_disable_loki_location:
+  monnie: target

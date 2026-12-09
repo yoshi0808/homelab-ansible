@@ -51,6 +51,10 @@ timerは既定600秒（600〜3600秒）。変更開始前にPID1へ登録・acti
 
 出力とJSONには同じ証拠を含める。JSONは制御ノードの `reports/ubuntu_ipv6_disable/<host>/<run_id>.json`。verifyは対象設定を変更しないが、新規SSH/HTTP、monnieへのテストsyslog送信とLoki照合を行い、制御ノードへreportを書き込む。`--check` はreportも保存しない。HTTPはIPv4直指定、proxyとredirectを使わず100〜499の応答を到達証拠とする（サービス稼働・待受も別に確認）。9096/gRPC、5403/qnetd、RADIUSはHTTPとして扱わない。
 
+HTTPの一覧は `ubuntu_ipv6_disable_http`、問い合わせ位置は `ubuntu_ipv6_disable_http_location[host][endpoint]`（`controller` / `target`、未指定は `controller`）で指定する。monnieは3000を制御ノードから、3100 / 9090 / 9130を対象上から対象自身の管理IPv4へ問い合わせる。Loki照合位置は `ubuntu_ipv6_disable_loki_location[host]` で指定し、monnieは `target`。syslogのテスト行は常に制御ノードから送る。対象側の問い合わせは既存のAnsible接続を使い、実行可能なpython3と必要な標準ライブラリを確認して選ぶ。curlは不要で、観測手段を取得できなければその項目を不合格として残す。
+
+`controller_ipv4` は互換性のため従来のキー名を維持し、両位置のHTTP結果をまとめる。HTTPの各項目の `location`、syslogの `send_location` / `query_location` が実際の問い合わせ位置を示す。問い合わせが失敗・タイムアウトしても他の結果を保持し、HTTPは `status: 0` と `error`、Lokiは `matched_lines: 0` と `error` に記録する。対象observerの確認結果は `target_observer_result` にrc・stderr・msgを保存し、確認失敗や対象collectorの実行失敗では各項目の `error` にもrcと理由を残す。HTTPでない応答や途中で切れた応答も個別失敗として保持する。全体の合格条件は従来と同じ。
+
 authyの自動確認が通っても、Wi-Fi再接続と適用後の認証成功ログは未確認として残す。Yoshinobu/Coordinatorがそれを確認するまで次ホストへ進まない。quoryの再起動直前にはYoshinobuが `corosync-qnetd-tool -l -v` を再実行し、両接続・両membership・同一Ring IDを確認する。
 
 ## 適用前のサービス名・経路の確認

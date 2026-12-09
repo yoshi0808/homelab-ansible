@@ -1,0 +1,87 @@
+---
+- name: Select configured HTTP and Loki observation locations
+  ansible.builtin.set_fact:
+    ubuntu_ipv6_disable_network_plan: >-
+      {{ (ubuntu_ipv6_disable_http.get(inventory_hostname, []) if not ubuntu_ipv6_disable_rollback | bool else [])
+         | ubuntu_ipv6_network_plan(ubuntu_ipv6_disable_http_location.get(inventory_hostname, {}),
+           ubuntu_ipv6_disable_loki_location.get(inventory_hostname, 'controller')) }}
+    ubuntu_ipv6_disable_test_syslog: "{{ inventory_hostname == 'monnie' and not ubuntu_ipv6_disable_rollback | bool }}"
+
+- name: Collect fresh IPv4 SSH, controller HTTP responses, and syslog transmission
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -c, "{{ lookup('ansible.builtin.file', role_path + '/files/controller.py') }}"]
+    stdin: >-
+      {{ ubuntu_ipv6_disable_connection | combine({
+        'http': ubuntu_ipv6_disable_network_plan.controller,
+        'syslog': ubuntu_ipv6_disable_test_syslog,
+        'loki_location': ubuntu_ipv6_disable_network_plan.loki_location}) | to_json }}
+  delegate_to: localhost
+  become: false
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  register: ubuntu_ipv6_disable_controller_after_raw
+
+- name: Preserve controller evidence before any target queries
+  ansible.builtin.set_fact:
+    ubuntu_ipv6_disable_controller_after: >-
+      {{ ubuntu_ipv6_disable_controller_after_raw | ubuntu_ipv6_network_result(
+         ubuntu_ipv6_disable_network_plan.controller, 'controller', {} if ubuntu_ipv6_disable_test_syslog else none) }}
+
+# Use the same Ansible connection as the other target observations. Python is
+# selected only after checking the executable and required standard library;
+# neither curl nor a guessed interpreter path is a new target prerequisite.
+- name: Collect HTTP and Loki evidence from the target when configured
+  when: >-
+    ubuntu_ipv6_disable_network_plan.target | length > 0 or
+    (ubuntu_ipv6_disable_test_syslog and ubuntu_ipv6_disable_network_plan.loki_location == 'target')
+  block:
+    - name: Discover an available target Python HTTP observer
+      ansible.builtin.command:
+        argv:
+          - /bin/sh
+          - -c
+          - >-
+            observer=$(command -v python3) ||
+            { printf '%s\n' 'No python3 executable found for target HTTP observer' >&2; exit 127; };
+            "$observer" -c 'import json, socket, urllib.request, sys; print(sys.executable)'
+      check_mode: false
+      changed_when: false
+      failed_when: false
+      register: ubuntu_ipv6_disable_target_observer
+
+    - name: Query the target management IPv4 address over the existing Ansible connection
+      ansible.builtin.command:
+        argv:
+          - "{{ ubuntu_ipv6_disable_target_observer.stdout | trim }}"
+          - -c
+          - "{{ lookup('ansible.builtin.file', role_path + '/files/controller.py') }}"
+        stdin: >-
+          {{ {'action': 'target', 'address': ubuntu_ipv6_disable_controller_after.address | default(''),
+              'http': ubuntu_ipv6_disable_network_plan.target,
+              'syslog': ubuntu_ipv6_disable_controller_after.syslog
+                if ubuntu_ipv6_disable_test_syslog and ubuntu_ipv6_disable_network_plan.loki_location == 'target' else none} | to_json }}
+      check_mode: false
+      changed_when: false
+      failed_when: false
+      register: ubuntu_ipv6_disable_target_after_raw
+      when: ubuntu_ipv6_disable_target_observer.rc | default(1) == 0
+
+    - name: Preserve target failures and combine both observation locations
+      ansible.builtin.set_fact:
+        ubuntu_ipv6_disable_controller_after: >-
+          {{ ubuntu_ipv6_disable_controller_after | combine({
+             'http': ubuntu_ipv6_disable_controller_after.http + target_evidence.http,
+             'syslog': target_evidence.syslog | default(ubuntu_ipv6_disable_controller_after.syslog | default({})),
+             'target_observer': ubuntu_ipv6_disable_target_observer.stdout | default('') | trim,
+             'target_observer_result': {
+               'rc': ubuntu_ipv6_disable_target_observer.rc | default(none),
+               'stderr': ubuntu_ipv6_disable_target_observer.stderr | default(''),
+               'msg': ubuntu_ipv6_disable_target_observer.msg | default('')}}) }}
+      vars:
+        target_evidence: >-
+          {{ (ubuntu_ipv6_disable_target_after_raw | default({})
+               if ubuntu_ipv6_disable_target_observer.rc | default(1) == 0 else ubuntu_ipv6_disable_target_observer)
+             | ubuntu_ipv6_network_result(
+             ubuntu_ipv6_disable_network_plan.target, 'target', ubuntu_ipv6_disable_controller_after.syslog
+               if ubuntu_ipv6_disable_test_syslog and ubuntu_ipv6_disable_network_plan.loki_location == 'target' else none) }}

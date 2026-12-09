@@ -114,8 +114,44 @@ def checks(observation, expected_services, expected_ports, disabled=True):
                 ipv4_services=evidence, qnetd=qnetd_evidence(observation))
 
 
+def network_plan(endpoints, locations, loki_location):
+    result = dict(controller=[], target=[], loki_location=loki_location)
+    if loki_location not in ('controller', 'target'):
+        raise AnsibleFilterError('Unknown Loki observation location')
+    for endpoint in endpoints:
+        location = locations.get(endpoint, 'controller')
+        if location not in ('controller', 'target'):
+            raise AnsibleFilterError('Unknown HTTP observation location: ' + endpoint)
+        result[location].append(endpoint)
+    return result
+
+
+def network_result(raw, endpoints, location, syslog=None):
+    """Keep partial results; represent unavailable/missing observations as failure."""
+    error = raw.get('stderr') or raw.get('msg') or 'Collector returned incomplete evidence'
+    if raw.get('rc', 0) != 0:
+        error = 'rc=' + str(raw['rc']) + ': ' + error
+    try:
+        result = json.loads(raw.get('stdout', ''))
+        if not isinstance(result, dict):
+            raise ValueError('Collector result is not an object')
+    except (ValueError, TypeError):
+        result = {}
+    entries = result.get('http', [])
+    result['http'] = [next((dict(entry, location=location) for entry in entries
+                                if entry.get('endpoint') == endpoint),
+                               dict(endpoint=endpoint, location=location, status=0, error=error))
+                      for endpoint in endpoints]
+    result.setdefault('ssh', dict(rc=1, stderr=error))
+    if syslog is not None and 'syslog' not in result:
+        result['syslog'] = dict(syslog, matched_lines=0, error=error, query_location=location)
+    return result
+
+
 class FilterModule:
     def filters(self):
         return dict(ubuntu_ipv6_ipv4_evidence=ipv4_evidence,
                     ubuntu_ipv6_qnetd=qnetd_evidence, ubuntu_ipv6_checks=checks,
-                    ubuntu_ipv6_ssh_option=ssh_option)
+                    ubuntu_ipv6_ssh_option=ssh_option,
+                    ubuntu_ipv6_network_plan=network_plan,
+                    ubuntu_ipv6_network_result=network_result)
