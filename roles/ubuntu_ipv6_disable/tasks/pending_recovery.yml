@@ -1,0 +1,51 @@
+---
+# Only the rollback path calls this after R3c and fresh-SSH preflight.
+- name: Resume recovery under PID1 even when the old transient timer is gone
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -c, "{{ lookup('ansible.builtin.file', role_path + '/files/controller.py') }}"]
+    stdin: >-
+      {{ ubuntu_ipv6_disable_connection | combine({'wait': 150,
+         'recover_token': ubuntu_ipv6_disable_before.pending.token}) | to_json }}
+  delegate_to: localhost
+  become: false
+  changed_when: true
+  register: ubuntu_ipv6_disable_pending_raw
+
+- name: Record and require completed pending recovery over new IPv4 SSH
+  ansible.builtin.set_fact:
+    ubuntu_ipv6_disable_pending_recovery: "{{ ubuntu_ipv6_disable_pending_raw.stdout | from_json }}"
+
+- name: Stop rollback if the existing recovery has not completed
+  ansible.builtin.assert:
+    that: ubuntu_ipv6_disable_pending_recovery.ssh.rc == 0
+    fail_msg: Pending recovery is still required; retry service remains responsible. Do not delete pending.json or advance hosts.
+
+- name: Discard the pre-recovery Ansible connection
+  ansible.builtin.meta: reset_connection
+
+- name: Reobserve the target after completing pending recovery
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -c, "{{ lookup('ansible.builtin.file', role_path + '/files/state.py') }}", inspect]
+    stdin: "{{ {'services': ubuntu_ipv6_disable_services.get(inventory_hostname, [])} | to_json }}"
+  changed_when: false
+  register: ubuntu_ipv6_disable_pending_observation_raw
+
+- name: Freeze recovered observations
+  ansible.builtin.set_fact:
+    ubuntu_ipv6_disable_before: "{{ ubuntu_ipv6_disable_pending_observation_raw.stdout | from_json }}"
+
+- name: Require pending recovery to have cleared before arming another timer
+  ansible.builtin.assert:
+    that: ubuntu_ipv6_disable_before.pending is none
+
+- name: Read updated source fingerprints before rollback
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -c, "{{ lookup('ansible.builtin.file', role_path + '/files/state.py') }}", sources]
+  changed_when: false
+  register: ubuntu_ipv6_disable_pending_sources_raw
+  no_log: true
+
+- name: Freeze the updated source fingerprints
+  ansible.builtin.set_fact:
+    ubuntu_ipv6_disable_plan: "{{ ubuntu_ipv6_disable_pending_sources_raw.stdout | from_json }}"
+  no_log: true

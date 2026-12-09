@@ -1,0 +1,101 @@
+---
+- name: Classify every non-loopback IPv6 listener by IPv4 provision
+  ansible.builtin.set_fact:
+    ubuntu_ipv6_disable_ipv4_preflight: "{{ ubuntu_ipv6_disable_before | ubuntu_ipv6_ipv4_evidence }}"
+    ubuntu_ipv6_disable_qnetd_preflight: "{{ ubuntu_ipv6_disable_before | ubuntu_ipv6_qnetd }}"
+
+- name: Display per-service IPv4 evidence and qnetd membership
+  ansible.builtin.debug:
+    msg:
+      ipv4_services: "{{ ubuntu_ipv6_disable_ipv4_preflight }}"
+      qnetd: "{{ ubuntu_ipv6_disable_qnetd_preflight }}"
+
+- name: Stop on IPv6-only or unclassifiable listeners and unsafe qnetd state
+  ansible.builtin.assert:
+    that:
+      - ubuntu_ipv6_disable_rollback | bool or ubuntu_ipv6_disable_ipv4_preflight | rejectattr('ipv4_provided') | list | length == 0
+      - ubuntu_ipv6_disable_rollback | bool or ubuntu_ipv6_disable_qnetd_preflight.ok
+      - ubuntu_ipv6_disable_rollback | bool or ubuntu_ipv6_disable_before.pending is none
+    fail_msg: IPv4 provision or qnetd membership cannot be proved, or a transaction still awaits timer recovery. Nothing was changed.
+
+- name: Prove a fresh IPv4 SSH connection before making changes
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -c, "{{ lookup('ansible.builtin.file', role_path + '/files/controller.py') }}"]
+    stdin: "{{ ubuntu_ipv6_disable_connection | to_json }}"
+  delegate_to: localhost
+  become: false
+  check_mode: false
+  changed_when: false
+  register: ubuntu_ipv6_disable_controller_before_raw
+
+- name: Require working independent IPv4 SSH
+  ansible.builtin.assert:
+    that: (ubuntu_ipv6_disable_controller_before_raw.stdout | from_json).ssh.rc == 0
+
+- name: Read selected rollback backup without changes
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -c, "{{ lookup('ansible.builtin.file', role_path + '/files/state.py') }}", backup]
+    stdin: "{{ {'selected': ubuntu_ipv6_disable_rollback_to} | to_json }}"
+  check_mode: false
+  changed_when: false
+  register: ubuntu_ipv6_disable_backup_raw
+  no_log: true
+  when: ubuntu_ipv6_disable_rollback | bool
+
+- name: Record selected rollback values
+  ansible.builtin.set_fact:
+    ubuntu_ipv6_disable_backup: "{{ ubuntu_ipv6_disable_backup_raw.stdout | from_json }}"
+  no_log: true
+  when: ubuntu_ipv6_disable_rollback | bool
+
+- name: Generate isolated apply plan or read rollback source fingerprints
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -c
+      - "{{ lookup('ansible.builtin.file', role_path + '/files/state.py') }}"
+      - "{{ 'sources' if ubuntu_ipv6_disable_rollback | bool else 'plan' }}"
+  check_mode: false
+  changed_when: false
+  register: ubuntu_ipv6_disable_plan_raw
+  no_log: true
+
+- name: Freeze plan and original file fingerprints
+  ansible.builtin.set_fact:
+    ubuntu_ipv6_disable_plan: "{{ ubuntu_ipv6_disable_plan_raw.stdout | from_json }}"
+    ubuntu_ipv6_disable_status: "{{ 'planned' if ansible_check_mode else 'preflight' }}"
+  no_log: true
+
+- name: Show planned configuration changes or rollback selection
+  ansible.builtin.debug:
+    msg:
+      operation: "{{ 'rollback' if ubuntu_ipv6_disable_rollback | bool else 'apply' }}"
+      backup: "{{ ubuntu_ipv6_disable_rollback_to }}"
+      netplan: >-
+        {{ 'restore exact selected snapshot' if ubuntu_ipv6_disable_rollback | bool
+           else 'netplan get validated isolated root; merged effective configuration equals original with only link-local IPv6 removed' }}
+      sysctls: "{{ ubuntu_ipv6_disable_backup.sysctls if ubuntu_ipv6_disable_rollback | bool else {'all': 1, 'default': 1, 'lo': 0, 'other_interfaces': 1} }}"
+      cloud_init: disable network regeneration on apply; restore original file on rollback
+      deadman_seconds: "{{ ubuntu_ipv6_disable_deadman_seconds }}"
+
+- name: Require the independently exercised last recovery path before APPLY
+  ansible.builtin.assert:
+    that:
+      - ubuntu_ipv6_disable_recovery_evidence.checked_at | default('') | length > 0
+      - >-
+        (inventory_hostname == 'quory' and ubuntu_ipv6_disable_recovery_evidence.physically_present | default(false) | bool)
+        or (inventory_hostname != 'quory'
+        and ubuntu_ipv6_disable_recovery_evidence.method | default('') == 'guest-exec'
+        and ubuntu_ipv6_disable_recovery_evidence.completed | default(false) | bool
+        and ubuntu_ipv6_disable_recovery_evidence.rc | default(-1) | int == 0
+        and ubuntu_ipv6_disable_recovery_evidence.path | default('') | length > 0)
+    fail_msg: R3c evidence is required (actual guest-exec path/completed/rc/checked_at, or quory physically_present/checked_at).
+  when: not ansible_check_mode
+
+- name: Resume pending recovery before a requested rollback
+  ansible.builtin.include_tasks: pending_recovery.yml
+  when:
+    - ubuntu_ipv6_disable_rollback | bool
+    - ubuntu_ipv6_disable_before.pending is not none
+    - not ansible_check_mode
+  tags: [destructive]

@@ -123,6 +123,7 @@ Semaphoreのロールバックは復旧をdpkgの状態に依存させないた�
 | [`time_sync_check.yml`](time_sync_check.yml) | `quory:pve1:pve2:ansy:monnie:authy:sophos`（localhostからSophos / CloudKeyへ接続） | 各ホストのNTP同期状態を確認 | `safe-readonly` | `time_sync_check` |
 | [`time_sync_ntp_reference.yml`](time_sync_ntp_reference.yml) | `pve1:pve2:ansy:monnie:authy` | quoryを追加NTP参照先として設定 | `check-mode-native` | `time_sync_ntp_reference` |
 | [`ubuntu_nightly.yml`](ubuntu_nightly.yml) | `radius_servers`, `monitoring_servers` | reboot-required判定、条件付き再起動、サービス確認 | `check-mode-native` | playbook内tasks、`monitoring_healthcheck` tasks |
+| [`ubuntu_ipv6_disable.yml`](ubuntu_ipv6_disable.yml) | `target_host` | Ubuntu 1台（ansy / monnie / authy / quory / sandbox_nodes）のIPv6禁止、verify、明示的rollback、接続断時の自動復元 | `check-mode-native` | `ubuntu_ipv6_disable` |
 | [`ubuntu_vm_full_upgrade.yml`](ubuntu_vm_full_upgrade.yml) | `dev_nodes:control_nodes:radius_servers:monitoring_servers` | `ubuntu_vm_full_upgrade_operation` による inspect/apply | `check-mode-native` | `ubuntu_vm_full_upgrade` |
 
 ## 自動化基盤・バックアップ・開発補助

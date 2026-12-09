@@ -1,0 +1,106 @@
+---
+- name: Read post-operation observations without placing a collector on target
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -c, "{{ lookup('ansible.builtin.file', role_path + '/files/state.py') }}", inspect]
+    stdin: "{{ {'services': ubuntu_ipv6_disable_services.get(inventory_hostname, [])} | to_json }}"
+  check_mode: false
+  changed_when: false
+  register: ubuntu_ipv6_disable_after_raw
+
+- name: Parse observations and evaluate required checks
+  ansible.builtin.set_fact:
+    ubuntu_ipv6_disable_after: "{{ ubuntu_ipv6_disable_after_raw.stdout | from_json }}"
+
+- name: Compare observed state against the automatic requirements
+  ansible.builtin.set_fact:
+    ubuntu_ipv6_disable_checks: >-
+      {{ ubuntu_ipv6_disable_after | ubuntu_ipv6_checks(ubuntu_ipv6_disable_services.get(inventory_hostname, []),
+         ubuntu_ipv6_disable_ports.get(inventory_hostname, []), not ubuntu_ipv6_disable_rollback | bool) }}
+  when: not ubuntu_ipv6_disable_rollback | bool
+
+- name: Record rollback qnetd observations without a health gate
+  ansible.builtin.set_fact:
+    ubuntu_ipv6_disable_checks:
+      qnetd: "{{ ubuntu_ipv6_disable_after | ubuntu_ipv6_qnetd }}"
+  when: ubuntu_ipv6_disable_rollback | bool
+
+- name: Collect fresh IPv4 SSH, HTTP responses, and monnie syslog delivery
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -c, "{{ lookup('ansible.builtin.file', role_path + '/files/controller.py') }}"]
+    stdin: >-
+      {{ ubuntu_ipv6_disable_connection | combine({
+        'http': ubuntu_ipv6_disable_http.get(inventory_hostname, []) if not ubuntu_ipv6_disable_rollback | bool else [],
+        'syslog': inventory_hostname == 'monnie' and not ubuntu_ipv6_disable_rollback | bool}) | to_json }}
+  delegate_to: localhost
+  become: false
+  check_mode: false
+  changed_when: false
+  register: ubuntu_ipv6_disable_controller_after_raw
+
+- name: Parse controller IPv4 evidence
+  ansible.builtin.set_fact:
+    ubuntu_ipv6_disable_controller_after: "{{ ubuntu_ipv6_disable_controller_after_raw.stdout | from_json }}"
+
+# Use the existing SAFE collector verbatim over stdin: its usual check.yml
+# deploys it first, which would violate verify's no-configuration-write contract.
+- name: Run the existing Monitoring healthcheck collector without deployment
+  ansible.builtin.command:
+    argv: [/bin/bash, -s]
+    stdin: "{{ lookup('ansible.builtin.file', playbook_dir + '/../roles/monitoring_healthcheck/files/monitoring-healthcheck.sh') }}"
+  check_mode: false
+  changed_when: false
+  register: ubuntu_ipv6_disable_monitoring_raw
+  when: inventory_hostname == 'monnie' and not ubuntu_ipv6_disable_rollback | bool
+
+- name: Record Monitoring healthcheck observations
+  ansible.builtin.set_fact:
+    ubuntu_ipv6_disable_monitoring: "{{ ubuntu_ipv6_disable_monitoring_raw.stdout | from_json }}"
+  when: inventory_hostname == 'monnie' and not ubuntu_ipv6_disable_rollback | bool
+
+- name: Require the same noncritical conditions as SAFE Monitoring healthcheck
+  ansible.builtin.assert:
+    that:
+      - ubuntu_ipv6_disable_monitoring.services.values() | unique | list == ['active']
+      - ubuntu_ipv6_disable_monitoring.ports.values() | unique | list == ['yes']
+      - ubuntu_ipv6_disable_monitoring.memory.collection_ok
+      - ubuntu_ipv6_disable_monitoring.disk.collection_ok
+      - ubuntu_ipv6_disable_monitoring.memory.used_percent | int < 90
+      - ubuntu_ipv6_disable_monitoring.disk.used_percent | int < 90
+  when: inventory_hostname == 'monnie' and not ubuntu_ipv6_disable_rollback | bool
+
+- name: Require services, address policy, and actual IPv4 reception
+  ansible.builtin.assert:
+    that:
+      - ubuntu_ipv6_disable_checks.ok
+      - ubuntu_ipv6_disable_controller_after.ssh.rc == 0
+      - ubuntu_ipv6_disable_controller_after.http | selectattr('status', 'lt', 100) | list | length == 0
+      - ubuntu_ipv6_disable_controller_after.http | selectattr('status', 'ge', 500) | list | length == 0
+      - inventory_hostname != 'monnie' or ubuntu_ipv6_disable_controller_after.syslog.matched_lines | default(0) | int > 0
+    fail_msg: One or more R5 automatic checks failed; do not advance to another host.
+  when: not ubuntu_ipv6_disable_rollback | bool
+
+- name: Compare rollback using the recovery engine's existing-interface criteria
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -c, "{{ lookup('ansible.builtin.file', role_path + '/files/state.py') }}", compare]
+    stdin: "{{ {'selected': ubuntu_ipv6_disable_rollback_to} | to_json }}"
+  register: ubuntu_ipv6_disable_compare_raw
+  changed_when: false
+  check_mode: false
+  when: ubuntu_ipv6_disable_rollback | bool
+
+- name: Record disappeared and added interfaces and restored values
+  ansible.builtin.set_fact:
+    ubuntu_ipv6_disable_restore_check: "{{ ubuntu_ipv6_disable_compare_raw.stdout | from_json }}"
+  when: ubuntu_ipv6_disable_rollback | bool
+
+- name: Require explicit saved values for existing interfaces after rollback
+  ansible.builtin.assert:
+    that:
+      - ubuntu_ipv6_disable_controller_after.ssh.rc == 0
+      - ubuntu_ipv6_disable_restore_check.ok
+    fail_msg: Per-interface sysctl values did not return to the selected backup.
+  when: ubuntu_ipv6_disable_rollback | bool
+
+- name: Record verification result
+  ansible.builtin.set_fact:
+    ubuntu_ipv6_disable_status: verified

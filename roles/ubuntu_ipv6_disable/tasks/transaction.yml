@@ -1,0 +1,96 @@
+---
+- name: Execute backed-up changes behind an independent recovery timer
+  when: not ansible_check_mode
+  tags: [destructive]
+  block:
+    - name: Create private recovery state directory
+      ansible.builtin.file:
+        path: /var/lib/ubuntu-ipv6-disable
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+
+    - name: Install the recovery engine for PID1 to run without SSH
+      ansible.builtin.copy:
+        src: state.py
+        dest: /var/lib/ubuntu-ipv6-disable/state.py
+        owner: root
+        group: root
+        mode: '0700'
+
+    - name: Snapshot initial values once and arm the dead-man switch
+      ansible.builtin.command:
+        argv: [/usr/bin/python3, /var/lib/ubuntu-ipv6-disable/state.py, arm, --token, "{{ ubuntu_ipv6_disable_identity.token }}"]
+        stdin: >-
+          {{ {'seconds': ubuntu_ipv6_disable_deadman_seconds | int,
+              'rollback': ubuntu_ipv6_disable_rollback | bool,
+              'selected': ubuntu_ipv6_disable_rollback_to, 'expected': ubuntu_ipv6_disable_plan.source} | to_json }}
+      changed_when: true
+      no_log: true
+      register: ubuntu_ipv6_disable_arm_raw
+
+    - name: Require an acknowledged timer reservation before claiming armed
+      ansible.builtin.assert:
+        that:
+          - not (ubuntu_ipv6_disable_arm_raw.unreachable | default(false))
+          - ubuntu_ipv6_disable_arm_raw.rc | default(-1) | int == 0
+          - (ubuntu_ipv6_disable_arm_raw.stdout | from_json).armed | bool
+          - (ubuntu_ipv6_disable_arm_raw.stdout | from_json).token == ubuntu_ipv6_disable_identity.token
+        fail_msg: Timer reservation was not acknowledged; application was not requested. An existing timer remains responsible for recovery.
+
+    - name: Record that independent recovery is armed
+      ansible.builtin.set_fact:
+        ubuntu_ipv6_disable_armed: true
+        ubuntu_ipv6_disable_observed_phase: 適用後
+
+    - name: Ask PID1 to apply independently of the Ansible SSH session
+      ansible.builtin.command:
+        argv:
+          - systemd-run
+          - "--unit=ubuntu-ipv6-apply-{{ ubuntu_ipv6_disable_identity.token }}"
+          - --no-block
+          - /usr/bin/python3
+          - /var/lib/ubuntu-ipv6-disable/state.py
+          - apply
+          - --token
+          - "{{ ubuntu_ipv6_disable_identity.token }}"
+      changed_when: true
+
+    - name: Wait for completed application over a new IPv4 SSH connection
+      ansible.builtin.command:
+        argv: [/usr/bin/python3, -c, "{{ lookup('ansible.builtin.file', role_path + '/files/controller.py') }}"]
+        stdin: >-
+          {{ ubuntu_ipv6_disable_connection | combine({'wait': 150,
+             'marker': '/var/lib/ubuntu-ipv6-disable/completed-' + ubuntu_ipv6_disable_identity.token}) | to_json }}
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      register: ubuntu_ipv6_disable_completion_raw
+
+    - name: Require independent SSH and successful background completion
+      ansible.builtin.assert:
+        that: (ubuntu_ipv6_disable_completion_raw.stdout | from_json).ssh.rc == 0
+        fail_msg: Application or new IPv4 SSH failed; the recovery timer remains armed. Wait for automatic restoration before retrying.
+
+    - name: Discard the previous Ansible connection
+      ansible.builtin.meta: reset_connection
+
+    - name: Verify the completed configuration and services before cancellation
+      ansible.builtin.include_tasks: verify.yml
+
+    - name: Cancel recovery only after all automatic checks and fresh IPv4 SSH
+      ansible.builtin.command:
+        argv: [/usr/bin/python3, /var/lib/ubuntu-ipv6-disable/state.py, cancel, --token, "{{ ubuntu_ipv6_disable_identity.token }}"]
+      changed_when: true
+      register: ubuntu_ipv6_disable_cancel_raw
+
+    - name: Require an acknowledged cancellation
+      ansible.builtin.assert:
+        that:
+          - not (ubuntu_ipv6_disable_cancel_raw.unreachable | default(false))
+          - ubuntu_ipv6_disable_cancel_raw.rc | default(-1) | int == 0
+
+    - name: Record committed automatic result
+      ansible.builtin.set_fact:
+        ubuntu_ipv6_disable_status: "{{ 'rolled_back' if ubuntu_ipv6_disable_rollback | bool else 'applied' }}"

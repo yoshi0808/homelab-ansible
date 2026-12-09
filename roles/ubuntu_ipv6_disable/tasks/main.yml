@@ -1,0 +1,177 @@
+---
+# Safety classification: see playbooks/ubuntu_ipv6_disable.yml.
+- name: Validate role entry and operating mode
+  ansible.builtin.assert:
+    that:
+      - ansible_play_hosts_all | length == 1
+      - inventory_hostname in (['ansy', 'monnie', 'authy', 'quory'] + groups.get('sandbox_nodes', []))
+      - ubuntu_ipv6_disable_mode in ['apply', 'verify']
+      - not (ubuntu_ipv6_disable_rollback | bool and ubuntu_ipv6_disable_mode == 'verify')
+      - ubuntu_ipv6_disable_deadman_seconds | int >= 600
+      - ubuntu_ipv6_disable_deadman_seconds | int <= 3600
+      - ubuntu_ipv6_disable_phase in ['適用前', '適用後', '再起動後']
+      - ansible_user is defined
+    fail_msg: Invalid mode, target, recovery timeout, or SSH identity.
+
+- name: Capture controller Git revision
+  ansible.builtin.command:
+    argv: [git, -C, "{{ playbook_dir }}/..", rev-parse, HEAD]
+  delegate_to: localhost
+  become: false
+  check_mode: false
+  changed_when: false
+  register: ubuntu_ipv6_disable_git
+
+- name: Create one run identifier and JST timestamp
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -c
+      - >-
+        import json,uuid; from datetime import datetime,timezone,timedelta;
+        print(json.dumps(dict(token=uuid.uuid4().hex,time=datetime.now(timezone(timedelta(hours=9))).isoformat())))
+  delegate_to: localhost
+  become: false
+  check_mode: false
+  changed_when: false
+  register: ubuntu_ipv6_disable_identity_raw
+
+- name: Initialize evidence and controller connection parameters
+  ansible.builtin.set_fact:
+    ubuntu_ipv6_disable_identity: "{{ ubuntu_ipv6_disable_identity_raw.stdout | from_json }}"
+    ubuntu_ipv6_disable_status: preflight
+    ubuntu_ipv6_disable_error: ''
+    ubuntu_ipv6_disable_before: {}
+    ubuntu_ipv6_disable_after: {}
+    ubuntu_ipv6_disable_controller_after: {}
+    ubuntu_ipv6_disable_monitoring: {}
+    ubuntu_ipv6_disable_backup: {}
+    ubuntu_ipv6_disable_armed: false
+    ubuntu_ipv6_disable_restore_check: {}
+    ubuntu_ipv6_disable_pending_recovery: {}
+    ubuntu_ipv6_disable_observed_phase: "{{ ubuntu_ipv6_disable_phase if ubuntu_ipv6_disable_mode == 'verify' else '適用前' }}"
+    ubuntu_ipv6_disable_connection:
+      host: "{{ ansible_host | default(inventory_hostname) }}"
+      user: "{{ ansible_user }}"
+      port: "{{ ansible_port | default(22) }}"
+      key: "{{ ansible_ssh_private_key_file | default('') }}"
+      ssh_args: "{{ ansible_ssh_args | default('ssh_args' | ubuntu_ipv6_ssh_option) }}"
+      common_args: "{{ ansible_ssh_common_args | default('ssh_common_args' | ubuntu_ipv6_ssh_option) }}"
+      extra_args: "{{ ansible_ssh_extra_args | default('ssh_extra_args' | ubuntu_ipv6_ssh_option) }}"
+
+- name: Observe, preflight, execute, and report the single target
+  ignore_unreachable: true
+  block:
+    - name: Read target observations without deploying files
+      ansible.builtin.command:
+        argv: [/usr/bin/python3, -c, "{{ lookup('ansible.builtin.file', role_path + '/files/state.py') }}", inspect]
+        stdin: "{{ {'services': ubuntu_ipv6_disable_services.get(inventory_hostname, [])} | to_json }}"
+      register: ubuntu_ipv6_disable_observation_raw
+      check_mode: false
+      changed_when: false
+
+    - name: Parse target observations
+      ansible.builtin.set_fact:
+        ubuntu_ipv6_disable_before: "{{ ubuntu_ipv6_disable_observation_raw.stdout | from_json }}"
+
+    - name: Require Ubuntu and complete IPv6 sysctls
+      ansible.builtin.assert:
+        that:
+          - ubuntu_ipv6_disable_before.os_release is regex('(?m)^ID=("?ubuntu"?)$')
+          - "['all', 'default', 'lo'] | difference(ubuntu_ipv6_disable_before.sysctls.keys() | list) | length == 0"
+
+    - name: Verify without configuration changes
+      ansible.builtin.include_tasks: verify.yml
+      when: ubuntu_ipv6_disable_mode == 'verify'
+
+    - name: Preflight and plan apply or rollback
+      ansible.builtin.include_tasks: preflight.yml
+      when: ubuntu_ipv6_disable_mode == 'apply'
+
+    - name: Perform recoverable transaction
+      ansible.builtin.include_tasks: transaction.yml
+      when:
+        - ubuntu_ipv6_disable_mode == 'apply'
+        - not ansible_check_mode
+      tags: [destructive]
+
+  rescue:
+    - name: Record failed step; leave an armed dead-man switch intact
+      ansible.builtin.set_fact:
+        ubuntu_ipv6_disable_status: failed
+        ubuntu_ipv6_disable_error: "{{ ansible_failed_task.name }}: {{ ansible_failed_result.msg | default(ansible_failed_result.stderr | default('failed')) }}"
+
+    - name: Request immediate independent recovery; timer remains the fallback
+      ansible.builtin.command:
+        argv: [/usr/bin/python3, -c, "{{ lookup('ansible.builtin.file', role_path + '/files/controller.py') }}"]
+        stdin: "{{ ubuntu_ipv6_disable_connection | combine({'wait': 150, 'recover_token': ubuntu_ipv6_disable_identity.token}) | to_json }}"
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      failed_when: false
+      register: ubuntu_ipv6_disable_recovery_raw
+      when:
+        - ubuntu_ipv6_disable_armed | default(false) | bool
+        - not ansible_check_mode
+
+    - name: Record immediate recovery evidence
+      ansible.builtin.set_fact:
+        ubuntu_ipv6_disable_recovery_result: "{{ ubuntu_ipv6_disable_recovery_raw.stdout | default('{}', true) | from_json }}"
+      when: ubuntu_ipv6_disable_recovery_raw is defined and not (ubuntu_ipv6_disable_recovery_raw.skipped | default(false))
+
+  always:
+    - name: Build the same evidence for console and JSON
+      ansible.builtin.set_fact:
+        ubuntu_ipv6_disable_report:
+          host: "{{ inventory_hostname }}"
+          git_revision: "{{ ubuntu_ipv6_disable_git.stdout }}"
+          collected_at: "{{ ubuntu_ipv6_disable_identity.time }}"
+          run_id: "{{ ubuntu_ipv6_disable_identity.token }}"
+          mode: "{{ 'rollback' if ubuntu_ipv6_disable_rollback | bool else ubuntu_ipv6_disable_mode }}"
+          check_mode: "{{ ansible_check_mode }}"
+          phase: "{{ ubuntu_ipv6_disable_observed_phase }}"
+          before_phase: "{{ ubuntu_ipv6_disable_phase if ubuntu_ipv6_disable_mode == 'verify' else '適用前' }}"
+          status: "{{ ubuntu_ipv6_disable_status }}"
+          error: "{{ ubuntu_ipv6_disable_error }}"
+          before: "{{ ubuntu_ipv6_disable_before }}"
+          after: "{{ ubuntu_ipv6_disable_after }}"
+          checks: "{{ ubuntu_ipv6_disable_checks | default({}) }}"
+          ipv4_preflight: "{{ ubuntu_ipv6_disable_ipv4_preflight | default([]) }}"
+          controller_ipv4: "{{ ubuntu_ipv6_disable_controller_after }}"
+          monitoring_healthcheck: "{{ ubuntu_ipv6_disable_monitoring }}"
+          recovery_evidence: "{{ ubuntu_ipv6_disable_recovery_evidence }}"
+          automatic_recovery: "{{ ubuntu_ipv6_disable_recovery_result | default({}) }}"
+          pending_recovery: "{{ ubuntu_ipv6_disable_pending_recovery }}"
+          restore_comparison: "{{ ubuntu_ipv6_disable_restore_check }}"
+          arm_acknowledged: "{{ ubuntu_ipv6_disable_armed }}"
+          arm_unreachable: "{{ ubuntu_ipv6_disable_arm_raw.unreachable | default(false) }}"
+          backup: "{{ ubuntu_ipv6_disable_rollback_to if ubuntu_ipv6_disable_rollback | bool else 'original' }}"
+          manual_followup: "{{ ['Yoshinobu: Wi-Fi を再接続し、新規認証の成功ログが適用時刻より後にあることを Coordinator が確認するまで次ホストへ進まない'] if inventory_hostname == 'authy' else [] }}"
+          failure_recovery: "失敗時は次ホストへ進まない。timer があれば期限まで待ち、IPv4 復旧と rollback の実効値を確認。再起動しない。"
+
+    - name: Print complete evidence
+      ansible.builtin.debug:
+        var: ubuntu_ipv6_disable_report
+
+    # Controller-side evidence is the only persistent write in verify. Under
+    # --check even reports are only displayed, satisfying AC3.
+    - name: Save JSON evidence on the invoking controller
+      when: not ansible_check_mode
+      delegate_to: localhost
+      become: false
+      block:
+        - name: Create host report directory
+          ansible.builtin.file:
+            path: "{{ ubuntu_ipv6_disable_report_dir }}"
+            state: directory
+            mode: '0755'
+        - name: Write the console evidence as JSON
+          ansible.builtin.copy:
+            content: "{{ ubuntu_ipv6_disable_report | to_nice_json }}"
+            dest: "{{ ubuntu_ipv6_disable_report_dir }}/{{ ubuntu_ipv6_disable_identity.token }}.json"
+            mode: '0644'
+
+- name: Return nonzero on any failed automatic requirement
+  ansible.builtin.assert:
+    that: ubuntu_ipv6_disable_status != 'failed'
+    fail_msg: "{{ ubuntu_ipv6_disable_error }}; see the JSON report. Stop at this host."

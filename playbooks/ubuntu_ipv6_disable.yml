@@ -1,0 +1,23 @@
+---
+# tester-gate: check-mode-native — observations run under --check; mutations use not ansible_check_mode. verify changes no target configuration.
+- name: Validate a single explicit Ubuntu target before connecting
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Require one inventory hostname, never a pattern or an implicit fleet
+      ansible.builtin.assert:
+        that:
+          - target_host is defined
+          - target_host | default('') in hostvars
+          - target_host | default('') in (['ansy', 'monnie', 'authy', 'quory'] + groups.get('sandbox_nodes', []))
+        fail_msg: Supply -e target_host=<one inventory hostname>; sandbox_nodes are also supported.
+
+- name: Disable Ubuntu IPv6 with recovery and evidence
+  hosts: "{{ target_host | default('__invalid_target__') }}"
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  roles:
+    - role: ubuntu_ipv6_disable
+      ubuntu_ipv6_disable_rollback: "{{ rollback | default(false) | bool }}"
+      ubuntu_ipv6_disable_rollback_to: "{{ rollback_to | default('original') }}"
