@@ -13,7 +13,7 @@
 
 **Semaphore 2.20.23(`docs/ai/reviews/semaphore_upgrade_2_20/`): ansy・quory とも版上げ済み、観測待ち**。2026-12-05。最初の定期ジョブ群は 2026-12-06 に9件とも成功した(`_013`)。残りは、版上げ後に最初に生じた失敗ジョブで障害捕捉の bundle が作られることの観測だけで、失敗が出るまで持ち越す。Coordinator が dispatch(`bundle-list` / `bundle-show`)で証拠を取り、揃ったら Tester の判定を経て Auditor で閉じる(requirement R6 の表)。
 
-**Ubuntu の IPv6 無効化(`docs/ai/reviews/ubuntu_ipv6_disable/`): ansy まで完了、残りは monnie / authy / quory**。ansy は 2026-12-09 に適用・再起動し、再起動後の verify も通った。apply と verify は quory から 1 台ずつ実行する(ansy からは新規 IPv4 SSH のプローブが通らない)。各ホストの前提と確認事項は `roles/ubuntu_ipv6_disable/README.md` が持つ。
+**Ubuntu の IPv6 無効化(`docs/ai/reviews/ubuntu_ipv6_disable/`): ansy・monnie まで完了、残りは authy / quory**。2026-12-09 に両台とも適用・再起動し、再起動後の verify も通った(monnie は `_018`)。再起動後の verify は Loki などの起動を待って数分後に行う。apply と verify は quory から 1 台ずつ実行する(ansy からは新規 IPv4 SSH のプローブが通らない)。各ホストの前提と確認事項は `roles/ubuntu_ipv6_disable/README.md` が持つ。
 
 ## Next(着手候補) — 工程・体制
 

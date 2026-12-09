@@ -1,0 +1,18 @@
+# monnie への適用結果(AC4)
+
+2026-12-09。実行は Yoshinobu(quory の yoshi の端末)、記録は Coordinator。report は dispatch の `report-show ubuntu_ipv6_disable monnie <file>` で読んだ。コードは `edebaa7`(r5)。
+
+## 結果
+
+| 区分 | report | 結果 |
+|---|---|---|
+| 適用前 verify | `330a2fdd159348f8bfb75dccd3741571.json`(21:02) | IPv6 の2項目以外すべて合格 |
+| R3c | — | pve2 の root で `qm guest exec 211 -- /bin/true` → `exitcode: 0`(Yoshinobu) |
+| 適用 | `95ecc475c732470fadcd7809f620d10a.json`(21:05) | `status=applied`、全項目合格 |
+| 再起動後 verify | `e977924694d540b19cc234a9368af37a.json`(21:11) | `status=verified`、全項目合格。SSH rc=0、3000(controller)400、3100 / 9090 / 9130(target)200、syslog の Loki 照合 2 行、`pending` 無し |
+
+## 途中の失敗
+
+- 適用前 verify の初回(r4 のコード)は、制御ノードから 3100 へ届かず観測スクリプトが例外終了した。r5(`_015`〜`_017`)で直した。
+- r5 適用前 verify の1回目(`44eab5f9...`、20:59)と、再起動後 verify の2回(`2fb71633...` 21:07、`1f7c4f55...` 21:08)は、Loki の `/ready` が 503(`Pattern Ingester not ready: waiting for 15s after being ready`)で不合格になった。再起動後の2回は Loki の起動(21:06:51)から2分以内で、その後 21:09〜21:11 に 10 秒おき 12 回の問い合わせはすべて 200 だった。適用前の 503 は Loki が 14 時間以上稼働していたときに出ており、原因は調べていない。
+- 再起動直後の verify(`5bb2d056...`、21:06)は確認項目を取る前に止まった。monnie の再起動中だったと見られる(未確認)。
