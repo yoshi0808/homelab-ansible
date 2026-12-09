@@ -15,7 +15,8 @@
   ansible.builtin.set_fact:
     ubuntu_ipv6_disable_checks: >-
       {{ ubuntu_ipv6_disable_after | ubuntu_ipv6_checks(ubuntu_ipv6_disable_services.get(inventory_hostname, []),
-         ubuntu_ipv6_disable_ports.get(inventory_hostname, []), not ubuntu_ipv6_disable_rollback | bool) }}
+         ubuntu_ipv6_disable_ports.get(inventory_hostname, []), not ubuntu_ipv6_disable_rollback | bool,
+         ubuntu_ipv6_disable_outbound_udp.get(inventory_hostname, [])) }}
   when: not ubuntu_ipv6_disable_rollback | bool
 
 - name: Record rollback qnetd observations without a health gate

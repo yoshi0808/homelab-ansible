@@ -59,6 +59,10 @@ authyの自動確認が通っても、Wi-Fi再接続と適用後の認証成功�
 
 ## 適用前のサービス名・経路の確認
 
+`ubuntu_ipv6_disable_outbound_udp[host]` は、サービス判定から外す送信用UDPの明示設定（未指定は空）で、各指定に `process`（完全一致）、`port_range`（両端を含む範囲）、`reason`（必須）を持つ。IPv6側はワイルドカードのUNCONN UDP、所有者は指定した単一process/PIDで、その同じ所有者のIPv4ワイルドカードUNCONN UDPも指定範囲内にある場合だけ外す。authyはFreeRADIUSのproxy送信用として高位ポート範囲を指定し、起動ごとに変わる個別の番号には依存しない。1812 / 1813など範囲外の待ち受け、所有者不明・複数所有者、別プロセスは従来どおり判定する。これは設定で送信用と宣言する仕組みであり、UDPの用途をssだけから自動判別するものではない。同じ条件の固定高位ポートを新しくサービスに使う場合は、この指定も見直す。
+
+外したエントリも `checks.ipv4_services`（適用前は `ipv4_preflight`）に元のソケット・`ipv4_provided` / `ipv4_peers`を残し、`excluded: true`、`exclusion_reason`、`exclusion_rule`、同じPIDの `ipv4_sender_peers` を併記する。`ipv4_services`の合否だけで除外を考慮し、必要なサービスポートのIPv4提供確認は維持する。指定不正は判定エラーとして停止する。
+
 各ホストは先に `-e ubuntu_ipv6_disable_mode=verify -e ubuntu_ipv6_disable_phase=適用前` を実行する。既存のIPv6アドレス/sysctlのため全体は非ゼロになり得るが、JSONの `checks.items.services` / `ports` / `failed_units` / `ipv4_services` と `controller_ipv4`（SSH/HTTP/syslog）、monnieのMonitoring healthcheckは通ることを確認する。service名・port・URLの誤りや既存failed unitを、netplan適用後に初めて発見しないようにする。誤りや取得不能は適用前に解消する。再起動後はIPv6項目も含むverify全体の成功が必要。
 
 ## pendingが残ったときの復旧

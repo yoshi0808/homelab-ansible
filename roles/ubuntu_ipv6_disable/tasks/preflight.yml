@@ -1,7 +1,9 @@
 ---
 - name: Classify every non-loopback IPv6 listener by IPv4 provision
   ansible.builtin.set_fact:
-    ubuntu_ipv6_disable_ipv4_preflight: "{{ ubuntu_ipv6_disable_before | ubuntu_ipv6_ipv4_evidence }}"
+    ubuntu_ipv6_disable_ipv4_preflight: >-
+      {{ ubuntu_ipv6_disable_before | ubuntu_ipv6_ipv4_evidence(
+         [] if ubuntu_ipv6_disable_rollback | bool else ubuntu_ipv6_disable_outbound_udp.get(inventory_hostname, [])) }}
     ubuntu_ipv6_disable_qnetd_preflight: "{{ ubuntu_ipv6_disable_before | ubuntu_ipv6_qnetd }}"
 
 - name: Display per-service IPv4 evidence and qnetd membership
@@ -13,7 +15,9 @@
 - name: Stop on IPv6-only or unclassifiable listeners and unsafe qnetd state
   ansible.builtin.assert:
     that:
-      - ubuntu_ipv6_disable_rollback | bool or ubuntu_ipv6_disable_ipv4_preflight | rejectattr('ipv4_provided') | list | length == 0
+      - >-
+        ubuntu_ipv6_disable_rollback | bool or ubuntu_ipv6_disable_ipv4_preflight
+        | rejectattr('excluded', 'defined') | rejectattr('ipv4_provided') | list | length == 0
       - ubuntu_ipv6_disable_rollback | bool or ubuntu_ipv6_disable_qnetd_preflight.ok
       - ubuntu_ipv6_disable_rollback | bool or ubuntu_ipv6_disable_before.pending is none
     fail_msg: IPv4 provision or qnetd membership cannot be proved, or a transaction still awaits timer recovery. Nothing was changed.

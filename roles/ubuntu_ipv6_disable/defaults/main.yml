@@ -16,6 +16,14 @@ ubuntu_ipv6_disable_ports:
   monnie: ['tcp:3000', 'tcp:3100', 'tcp:9096', 'tcp:9090', 'tcp:9130', 'udp:514']
   authy: ['udp:1812', 'udp:1813']
   quory: ['tcp:3000', 'tcp:5403']
+# Explicit service exclusions, never inferred from a process name alone.
+# Both families must have wildcard UNCONN UDP sockets in this range owned by
+# the same single process/PID. Fixed RADIUS service ports remain subject to R6.
+ubuntu_ipv6_disable_outbound_udp:
+  authy:
+    - process: freeradius
+      port_range: [32768, 60999]
+      reason: FreeRADIUS proxy_requests=yes uses automatically allocated UDP sockets for outbound proxy requests; these are not service listeners.
 ubuntu_ipv6_disable_http:
   ansy: ['8788/', '3000/']
   monnie: ['3000/api/health', '3100/ready', '9090/-/healthy', '9130/metrics']

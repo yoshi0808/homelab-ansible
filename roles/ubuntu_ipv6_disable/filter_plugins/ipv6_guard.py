@@ -37,7 +37,31 @@ def is_external(address):
     return address == '*' or not ipaddress.ip_address(address).is_loopback
 
 
-def ipv4_evidence(observation):
+def validate_outbound_udp(rules):
+    """Reject incomplete exclusions rather than silently broadening a match."""
+    if not isinstance(rules, list):
+        raise AnsibleFilterError('Outbound UDP exclusions must be a list')
+    for rule in rules:
+        if (not isinstance(rule, dict) or set(rule) != {'process', 'port_range', 'reason'}
+                or not isinstance(rule['process'], str) or not rule['process'].strip()
+                or not isinstance(rule['reason'], str) or not rule['reason'].strip()
+                or not isinstance(rule['port_range'], list) or len(rule['port_range']) != 2
+                or any(not isinstance(port, int) or isinstance(port, bool) for port in rule['port_range'])
+                or not 1024 <= rule['port_range'][0] < rule['port_range'][1] <= 65535):
+            raise AnsibleFilterError('Outbound UDP exclusion requires process, nonprivileged port_range, and reason')
+
+
+def outbound_udp_match(entry, rule, address):
+    owners = set(map(tuple, entry['owners']))
+    return (entry['protocol'] == 'udp' and entry['raw'].split()[1] == 'UNCONN'
+            and entry['address'] in address and len(owners) == 1
+            and next(iter(owners))[0] == rule['process']
+            and rule['port_range'][0] <= entry['port'] <= rule['port_range'][1])
+
+
+def ipv4_evidence(observation, outbound_udp=None):
+    rules = [] if outbound_udp is None else outbound_udp
+    validate_outbound_udp(rules)
     ipv4 = sockets(observation['sockets4'])
     result = []
     for entry in sockets(observation['sockets6']):
@@ -47,8 +71,18 @@ def ipv4_evidence(observation):
                  and peer['port'] == entry['port'] and is_external(peer['address'])
                  and set(map(tuple, peer['owners'])) & set(map(tuple, entry['owners']))]
         dual = entry['address'] in ('::', '*') and entry['v6only'] == ['0']
-        result.append(dict(**entry, ipv4_provided=bool(entry['owners']) and (dual or bool(peers)),
-                           ipv4_peers=peers))
+        evidence = dict(**entry, ipv4_provided=bool(entry['owners']) and (dual or bool(peers)),
+                        ipv4_peers=peers)
+        for rule in rules:
+            if not outbound_udp_match(entry, rule, ('::', '*')):
+                continue
+            sender_peers = [peer for peer in ipv4 if outbound_udp_match(peer, rule, ('0.0.0.0',))
+                            and set(map(tuple, peer['owners'])) == set(map(tuple, entry['owners']))]
+            if sender_peers:
+                evidence.update(excluded=True, exclusion_reason=rule['reason'],
+                                exclusion_rule=rule, ipv4_sender_peers=sender_peers)
+                break
+        result.append(evidence)
     return result
 
 
@@ -86,8 +120,8 @@ def qnetd_evidence(observation):
     return dict(required=True, ok=ok, nodes=nodes, raw=text)
 
 
-def checks(observation, expected_services, expected_ports, disabled=True):
-    evidence = ipv4_evidence(observation)
+def checks(observation, expected_services, expected_ports, disabled=True, outbound_udp=None):
+    evidence = ipv4_evidence(observation, outbound_udp)
     ipv4_sockets = sockets(observation['sockets4']) + [s for s in evidence if s['ipv4_provided']]
     provided = {f"{s['protocol']}:{s['port']}" for s in ipv4_sockets if is_external(s['address'])}
     if observation['addresses']['rc'] != 0:
@@ -104,7 +138,7 @@ def checks(observation, expected_services, expected_ports, disabled=True):
         services=all(observation['services'][s]['rc'] == 0
                      and observation['services'][s]['stdout'].strip() == 'active' for s in expected_services),
         ports=set(expected_ports) <= provided,
-        ipv4_services=all(s['ipv4_provided'] for s in evidence),
+        ipv4_services=all(s['ipv4_provided'] for s in evidence if not s.get('excluded', False)),
         qnetd=qnetd_evidence(observation)['ok'])
     if disabled:
         result.update(ipv6_addresses=not unexpected,
