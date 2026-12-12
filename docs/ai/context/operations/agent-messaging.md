@@ -4,7 +4,7 @@
 
 > **agmsgは2026-12-12に廃止した(`docs/ai/adr/017-retire-agmsg.md`)。** CoordinatorとOperatorのすり合わせはClaude Codeのセッション間メッセージで行う。本書の以下の節は当時の記録として残す。新しい手順の根拠にしない。
 >
-> ansyのサーバ(Docker・nginx・`roles/agmsg_server`を含む)は2026-12-12に撤去した。quory側の撤去は `operator-runtime` の手順に従う。
+> ansyのサーバ(Docker・nginx・`roles/agmsg_server`を含む)は2026-12-12に撤去した。ansyとquoryの `~/.agents/skills/agmsg` と `~/.agents/bin/codex`(shim)も2026-12-13に撤去した。
 
 ## 位置づけ
 

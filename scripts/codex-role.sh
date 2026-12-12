@@ -2,7 +2,8 @@
 # Start the repository's Codex roles with their fixed execution contract.
 #
 # The Codex binary is deliberately named here rather than discovered through
-# PATH: ~/.agents/bin/codex is an agmsg shim and is not this entrypoint.
+# PATH: the first codex on PATH is not guaranteed to be the npm global that
+# roles/codex_update_check keeps current (it used to be the agmsg shim).
 set -euo pipefail
 
 SCRIPT_REJECT_STATUS=64

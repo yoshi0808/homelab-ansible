@@ -28,6 +28,7 @@ Yoshinobuの決定(2026-12-11に通知の移行、2026-12-12に廃止)により�
 - `scripts/oprc-submit.sh` は登録に成功したら通知文を出力する。Coordinatorはそれを送り、送れないときはYoshinobuに中継を頼む。Operatorは起動時に `list-pending` で未処理の依頼を見る。
 - `scripts/oprc-sync-check.py` を削除し、`scripts/oprc-replies.py` と `scripts/session-context.py` からagmsgの受信箱と同期状態の確認を外す。
 - `roles/agmsg_server/` と `playbooks/agmsg_server_setup.yml` は、ansyから撤去し終えるまで残し、実行しない。撤去の手順は `docs/ai/context/operations/agent-messaging.md` の冒頭にある。
+  - 2026-12-12追記: ansyから撤去し終えたので、roleとplaybookを削除した。両ホストの `~/.agents/skills/agmsg` とshimは2026-12-13に撤去した。
 
 ## Consequences
 
