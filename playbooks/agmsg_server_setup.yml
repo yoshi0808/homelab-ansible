@@ -1,3 +1,6 @@
+# **廃止(2026-12-12、docs/ai/adr/017-retire-agmsg.md)。実行しない。**
+# ansyからの撤去手順は docs/ai/context/operations/agent-messaging.md の冒頭にある。
+#
 # tester-gate: check-mode-native — 全taskがansy自身への状態変更(パッケージ
 # 導入、compose起動、nginx site、systemd unit、ufw rule)であり、既存の本番
 # サービス(Semaphore :3000)を再起動・reloadすることは無い。

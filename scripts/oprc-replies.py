@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read both coordinator inboxes and retrieve replies to known pending OPREQ IDs."""
+"""Retrieve replies to known pending OPREQ IDs from the outbound list."""
 import argparse
 import json
 import os
@@ -45,25 +45,20 @@ def main():
     args = parser.parse_args()
     if any(not ids.is_valid_request_id(key) for key in args.request_ids):
         parser.error('invalid OPREQ ID')
-    scripts = Path(os.environ.get('AGMSG_SCRIPTS_DIR', str(Path.home() / '.agents/skills/agmsg/scripts')))
+    if not args.request_ids:
+        print('回答待ちのOPREQ IDが渡されていないため、突合していない')
+        return 0
     failed = False
-    for team in ('homelab', 'homelab-ops'):
-        try:
-            print(team + ':\n' + run([str(scripts / 'inbox.sh'), team, 'coordinator']), flush=True)
-        except (OSError, subprocess.SubprocessError):
-            print(team + ': inbox unavailable', file=sys.stderr)
-            failed = True
-    if args.request_ids:
-        try:
-            values = replies(os.environ.get('OPRC_CLIENT', 'operator-channel-client'), set(args.request_ids))
-            for value in values:
-                print(json.dumps(value, ensure_ascii=False))
-            answered = {value['message']['in_reply_to'] for value in values}
-            for key in sorted(set(args.request_ids) - answered):
-                print(key + ': 一覧に対応回答なし（未回答の断定ではない）')
-        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
-            print('OPRES reconciliation incomplete; do not report unanswered', file=sys.stderr)
-            failed = True
+    try:
+        values = replies(os.environ.get('OPRC_CLIENT', 'operator-channel-client'), set(args.request_ids))
+        for value in values:
+            print(json.dumps(value, ensure_ascii=False))
+        answered = {value['message']['in_reply_to'] for value in values}
+        for key in sorted(set(args.request_ids) - answered):
+            print(key + ': 一覧に対応回答なし（未回答の断定ではない）')
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        print('OPRES reconciliation incomplete; do not report unanswered', file=sys.stderr)
+        failed = True
     return 2 if failed else 0
 
 

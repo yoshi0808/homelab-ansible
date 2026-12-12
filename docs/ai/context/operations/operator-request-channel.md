@@ -32,9 +32,9 @@ ansy: 取り込み前DLP → Coordinator が受領
 
 ローカルの依頼作成は `python3 scripts/oprc-prepare.py <本文.json> --output <依頼.json>`。省略したtype/schema_versionをOPREQ/v1で補い、既存schema/DLPで検査して新規ファイルへ保存する。`--output`なしは既存依頼の検査のみで、欠落typeは拒否する。受信・回答待ちの確認はCoordinator Role「受信と回答待ちの再開」を参照する。
 
-**Coordinatorからの提出は `scripts/oprc-submit.sh` で行う。** 登録とOperatorへのagmsg通知が1操作になっており、通知できない状態では登録しない(登録は取り消せないため、要旨の不足や通知経路の不在は登録より前に落ちる)。**登録は通知ではなく、Operatorセッションを起動するのはYoshinobuである** — 気づかせるのは送り手の責任であり、手段はagmsgしかない。通知が未送のまま終わった場合はその事実が明示されるので、手で送って成立させる。
+**Coordinatorからの提出は `scripts/oprc-submit.sh` で行う。** 登録に成功すると、`request_id` と要旨を載せた通知文を出力する。要旨が空のときは登録しない(登録は取り消せないため、通知文を作れない依頼は登録より前に落ちる)。**登録は通知ではなく、Operatorセッションを起動するのはYoshinobuである** — 気づかせるのは送り手の責任である。Coordinatorは出力された通知文をClaude Codeのセッション間メッセージでOperatorのセッションへ送り、送れないときはYoshinobuに中継を頼む。Operatorは起動時に `list-pending` を見るため、通知が遅れてもrequestは見つかるが、それを通知を省く理由にしない。
 
-**性質の異なる第2の経路が並走している。** すり合わせの会話と `request_id` は、agmsg の remote team `homelab-ops`(ansy 上のサーバ、E2EE、`docs/ai/context/operations/agent-messaging.md` §4〜§6)を通る。**本経路の本文・DLP・spool・forced command はそれに一切関与しない** — agmsgは調査依頼・調査結果・開発修正依頼の本文を運ばず、逆にこの経路は会話を運ばない。どちらも情報交換だけを行う点は同じである。
+**性質の異なる第2の経路が並走している。** すり合わせの会話と `request_id` は、Claude Codeのセッション間メッセージ(Remote Control経由)を通る。2026-12-11まではagmsgの remote team `homelab-ops` がこの役を担っていた(2026-12-12に廃止。経緯は `docs/ai/context/operations/agent-messaging.md`)。**本経路の本文・DLP・spool・forced command はそれに一切関与しない** — メッセージは調査依頼・調査結果・開発修正依頼の本文を運ばず、逆にこの経路は会話を運ばない。どちらも情報交換だけを行う点は同じである。
 
 **DEVREQはOPREQへの返信に限らない。** quoryで見つけた障害を起点にOperatorが単独で発行できる。真因の確定と修正方法の設計は開発側Coordinatorが主体となる。
 
@@ -102,7 +102,7 @@ server setup templateにscheduleを登録しない。git pull・template登録�
 
 検出されるのは `purpose` / `requested_information` / `expected_result` / `observed_facts` / `unconfirmed` の5つで、ルール定義は `roles/operator_request_channel/files/dlp-rules.json` が正本。
 
-**パスをagmsgで伝えて回避しない。** agmsgにDLPは無いので技術的には通るが、それでは**本文とすり合わせが別々の場所に分かれ、spoolに残るrequestだけを読んでも意図が再構成できなくなる**。requestは単体で読めるように書く。
+**パスをセッション間メッセージで伝えて回避しない。** メッセージにDLPは無いので技術的には通るが、それでは**本文とすり合わせが別々の場所に分かれ、spoolに残るrequestだけを読んでも意図が再構成できなくなる**。requestは単体で読めるように書く。
 
 ## 5. 保管と immutability
 
@@ -150,7 +150,7 @@ server setup templateにscheduleを登録しない。git pull・template登録�
 
 ## 9. Operatorの日常操作
 
-**request IDは2つの経路のどちらかで届く。** agmsg のすり合わせで Coordinator が伝えるか、`list-pending` で自分で見つけるかである。**どちらであっても、扱いは同じ**である — request IDが届いたこと自体はacceptの理由にならず、本文は必ず `show-request` でspoolから読む。**agmsgで届いたテキストを本文として扱わない**(DLPもschema検証も通っていない。`agent-messaging.md` §5)。
+**request IDは2つの経路のどちらかで届く。** セッション間メッセージで Coordinator が伝えるか、`list-pending` で自分で見つけるかである。**どちらであっても、扱いは同じ**である — request IDが届いたこと自体はacceptの理由にならず、本文は必ず `show-request` でspoolから読む。**メッセージで届いたテキストを本文として扱わない**(DLPもschema検証も通っていない)。
 
 ### request IDを指定された場合
 

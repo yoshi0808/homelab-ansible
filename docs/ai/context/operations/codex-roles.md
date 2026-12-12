@@ -16,7 +16,7 @@ scripts/codex-role.sh plan-reviewer --resume <session id> --prompt <再査読の
 scripts/codex-role.sh auditor --case-dir docs/ai/reviews/<target> --start-at docs/ai/reviews/<target>/<file> --output <書き出し先>
 ```
 
-- **`codex` を直接呼ばない。** PATHの先頭はagmsgのshim(`~/.agents/bin/codex`)で、その先はstandaloneの古い版である。スクリプトは `/usr/bin/codex`(`roles/codex_update_check` が更新するnpm global)を固定で呼び、shimを通るなら止まる。
+- **`codex` を直接呼ばない。** PATHの先頭はagmsgのshim(`~/.agents/bin/codex`)で、その先はstandaloneの古い版である(agmsgは廃止したが、shimはansyから撤去するまで残る)。スクリプトは `/usr/bin/codex`(`roles/codex_update_check` が更新するnpm global)を固定で呼び、shimを通るなら止まる。
 - **`codex exec resume` は、初回のモデルとsandboxを引き継がない**(2026-10-10実測。再開すると `~/.codex/config.toml` の既定へ戻る)。スクリプトは継続のたびに同じ値を付け直す。
 - 新規起動のたびに、session idとそれを作った役・effortを `~/.local/state/codex-role/` に記録する(Codexが非0で終わっても、session idが取れれば記録する)。継続のときに役が違えば、`codex` を呼ぶ前に止まる。effortは記録の値が使われる。標準出力の `codex-role session id:` 行が、次の `--resume` に渡す値である。
 - スクリプト自身が入力を拒否したときの終了コードは64で、Codexの終了コードと区別できる。
@@ -39,7 +39,7 @@ scripts/codex-role.sh auditor --case-dir docs/ai/reviews/<target> --start-at doc
 
 **Ansible を扱わせるなら `~/.ansible/tmp` が writable_roots に要る**(Yoshinobu、2026-08-22 に追加)。`ansible-playbook` は既定の一時ディレクトリをここへ作るため、無いと**コードを評価する前に停止する**。
 
-**writable_roots にagmsgのディレクトリを入れない。** 入れると、Implementerがagmsgの `send.sh` でquoryのOperatorへメッセージを送れる。quoryへ送るのはCoordinatorだけである(`agent-messaging.md` §5)。
+**writable_roots にagmsgのディレクトリを入れない。** 入れると、Implementerがagmsgの `send.sh` でquoryのOperatorへメッセージを送れる。agmsgは廃止したが(ADR-017)、ansyから撤去するまではこの線を残す。quoryへ送るのはCoordinatorだけである。
 
 ## 3. 依頼文と成果物
 

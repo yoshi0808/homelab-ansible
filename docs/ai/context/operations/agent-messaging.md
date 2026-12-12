@@ -2,6 +2,20 @@
 
 作成日: 2026-08-09
 
+> **agmsgは2026-12-12に廃止した(`docs/ai/adr/017-retire-agmsg.md`)。** CoordinatorとOperatorのすり合わせはClaude Codeのセッション間メッセージで行う。本書の以下の節は、撤去が終わるまでの参照と当時の記録として残す。新しい手順の根拠にしない。
+>
+> **ansyからの撤去手順**(`scripts/oprc-submit.sh` の新しい版がansyへ入ってから行う。順番が逆だとOPREQを出せなくなる):
+>
+> 1. サーバを止める: `cd /opt/agmsg-server/deploy && sudo docker compose -p agmsg down`(メッセージDBのvolumeは残る。要らなければ後で `docker volume ls` で確かめて消す)
+> 2. 証明書の監視unitを止めて消す: `sudo systemctl disable --now agmsg-cert-reload.path agmsg-cert-reload.service`、`/etc/systemd/system/agmsg-cert-reload.{path,service}` を消して `sudo systemctl daemon-reload`
+> 3. nginxのsiteを外す: `/etc/nginx/sites-enabled/agmsg.conf` と `/etc/nginx/sites-available/agmsg.conf` を消し、`sudo nginx -t && sudo systemctl reload nginx`
+> 4. ufwの許可を外す: `sudo ufw status numbered` でポート8788の許可ルールを確かめて `sudo ufw delete <番号>`
+> 5. `/usr/local/sbin/agmsg-prune-stale-ufw-rule.py` と `/opt/agmsg-server` を消す
+> 6. homelab-ansibleの `.claude/settings.local.json`(repo外)からagmsgのSessionStart/SessionEnd hookを消す
+> 7. 最後に `~/.agents/skills/agmsg` と `~/.agents/bin/codex`(shim)を消す
+>
+> Dockerとnginxのパッケージはこのroleが入れたものだが、ほかの用途が無いことを確かめるまで残す。quory側の撤去は `operator-runtime` の手順に従う。
+
 ## 位置づけ
 
 本書は、Coordinator を起点とする agmsg の連絡経路を扱う runbook である。禁止・義務はこの経路の手順に閉じる(`docs/ai/context-classification.md`「Operations Context」「Policyとの境界」)。扱うのは **quory 側 Operator とのすり合わせ**(team `homelab-ops`、remote)だけである。ansy内のCodexの役(Implementer・計画Reviewer・Auditor)はagmsgを使わず、`scripts/codex-role.sh` から `codex exec` で起動する(ADR-016、`docs/ai/context/operations/codex-roles.md`)。Claude Codeの差分ReviewerとTesterはCoordinatorのsubagentとして委任し、agmsgを使わない。各Roleの責務・権限・成果物は `docs/ai/roles/<role>.md` が、承認境界は [`docs/ai/policies/execution_boundary_policy.md`](../../policies/execution_boundary_policy.md) が正本であり、競合時はそちらを優先する。IP、認証情報、秘密情報の実値は記載しない。

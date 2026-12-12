@@ -1,6 +1,6 @@
 # ADR-016: Codexの役をagmsgのpane常駐から `codex exec` の呼び出しへ移す
 
-**Status:** Accepted
+**Status:** Accepted(agmsgそのものは[`ADR-017`](017-retire-agmsg.md)で廃止した)
 
 ## Context
 

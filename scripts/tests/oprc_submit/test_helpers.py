@@ -1,4 +1,3 @@
-import datetime
 import importlib.util
 import json
 from pathlib import Path
@@ -17,26 +16,12 @@ def load(name):
     return module
 
 
-sync = load('oprc-sync-check')
 receive = load('oprc-replies')
 REQUEST = 'req-20260911T170033+0900-5eadffb4d1a941ed'
 REPLY = 'req-20260911T171216+0900-45d070d1570eb0c0'
 
 
 class Helpers(unittest.TestCase):
-    def test_sync_classification(self):
-        now = datetime.datetime(2026, 9, 12, tzinfo=datetime.timezone.utc)
-        for text, expected in [
-            ('engine stale — dead or foreign process', 4), ('unknown output', 4),
-            ('engine stopped', 2), ('engine running', 4),
-            ('engine running last successful sync 2026-09-11T23:59:59Z', 0),
-            ('engine running last successful sync 2026-09-11T00:00:00Z', 2),
-            ('engine running last successful sync 2026-09-13T00:00:00Z', 4),
-            ('engine running last successful sync 2026-99-99T00:00:00Z', 4),
-        ]:
-            with self.subTest(text=text):
-                self.assertEqual(sync.check(text, 1800, now)[0], expected)
-
     def test_prepare_then_validate_without_server_fields(self):
         with tempfile.TemporaryDirectory() as work:
             source, output = Path(work) / 'body.json', Path(work) / 'request.json'
@@ -80,12 +65,15 @@ class Helpers(unittest.TestCase):
             with self.assertRaises(ValueError):
                 receive.replies('client', {REQUEST})
 
-    def test_both_inboxes_checked_even_after_failure(self):
-        with patch('sys.argv', ['oprc-replies.py']), patch.object(receive, 'run', side_effect=[
-                subprocess.CalledProcessError(1, 'inbox'), 'No new messages.']) as run:
-            self.assertEqual(receive.main(), 2)
-            self.assertEqual([c.args[0][1] for c in run.call_args_list], ['homelab', 'homelab-ops'])
+    def test_no_ids_reads_nothing(self):
+        with patch('sys.argv', ['oprc-replies.py']), patch.object(receive, 'run') as run:
+            self.assertEqual(receive.main(), 0)
+            run.assert_not_called()
 
+    def test_failed_reconciliation_is_not_reported_as_unanswered(self):
+        with patch('sys.argv', ['oprc-replies.py', REQUEST]), patch.object(
+                receive, 'run', side_effect=subprocess.CalledProcessError(1, 'list')):
+            self.assertEqual(receive.main(), 2)
 
 if __name__ == '__main__':
     unittest.main()

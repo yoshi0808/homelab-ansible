@@ -112,16 +112,14 @@ Coordinator固有の作法だけを本節に置く。
 - **commitメッセージには、何を・何の目的で変更したかだけを簡潔に書く。** 経緯、検討の過程、却下した案とその理由を書かない。やらないと決めたことは `docs/ai/memory/decisions/rejected-proposals.md` が持つ。`docs/ai/memory/decisions/` へ独立したファイルを起こすのは、同種の提案が繰り返し出るなど、それだけでは止められないときに限る。
 - **承認が要る操作をYoshinobuへ上げるときは、必ず推奨を添える。** 既に推奨済みの事項へ同意の再確認を求めない。
 - **各対話セッションを終える前、およびsubagentの成果物を統合するとき、lessonの再発に当たる確認済み事実があるかを判断し、該当時だけ`## 再発記録`を更新する。** 判定と記録形式の正本は`docs/ai/memory-classification.md`「`lessons/`の「再発記録」節」であり、subagentの報告を未確認のまま転記しない。
-- **OPREQの登録とagmsg通知は1つの操作である。`scripts/oprc-submit.sh` で出す。** 別々に打つと片方だけを実行しても何も咎めず、requestは気づかれないまま滞留する。agmsgへ載せるのは `request_id` と要旨だけとし、**本文はspoolのrequestを読ませる**(agmsgはDLPを通らない)。
-- **Operatorセッションを起動するのはYoshinobuであり、気づかせるのは送り手であるCoordinatorである。手段はagmsgしかない。** セッションがまだ立っていないことを、通知しない理由にも、通知を後回しにする理由にもしない。**相手は常に居る前提で送る。**
+- **OPREQは `scripts/oprc-submit.sh` で登録し、出力された通知文をそのままOperatorへ送るまでを1つの作業とする。** 送るのはClaude Codeのセッション間メッセージで、送れないときはYoshinobuに中継を頼む。登録だけで終えると、requestは気づかれないまま滞留する。メッセージへ載せるのは `request_id` と要旨だけとし、**本文はspoolのrequestを読ませる**(メッセージはDLPを通らない)。agmsgは2026-12-12に廃止した。
+- **Operatorセッションを起動するのはYoshinobuであり、気づかせるのは送り手であるCoordinatorである。** セッションがまだ立っていないことを、通知しない理由にも、通知を後回しにする理由にもしない。**相手は常に居る前提で送る。**
 
 ## 受信と回答待ちの再開
 
-**セッション開始・再開時、およびOperator/他Roleの進捗連絡を受けた時は、返答前に受信を確認する。** `python3 scripts/oprc-replies.py` は `homelab` と `homelab-ops` の両受信箱を読む。回答待ちのOPREQがstatusまたは案件記録にある場合は、そのIDを引数に渡してoutbound一覧との突合と本文取得まで行う。既読の通知・新着なし・`OPRES=submitted`から未回答を推定しない。取得した本文の判断・次工程・記録更新までが受領であり、通知が配送されたことだけで終えない。通知でIDを受け取った回答は `operator-channel-client get <OPRES-ID>` で本文を読む。
+**セッション開始・再開時、およびOperator/他Roleの進捗連絡を受けた時は、返答前に回答を確認する。** 回答待ちのOPREQがstatusまたは案件記録にある場合は、そのIDを `python3 scripts/oprc-replies.py <ID>...` に渡してoutbound一覧との突合と本文取得まで行う。メッセージが届いていない・`OPRES=submitted`から未回答を推定しない。取得した本文の判断・次工程・記録更新までが受領であり、通知が配送されたことだけで終えない。通知でIDを受け取った回答は `operator-channel-client get <OPRES-ID>` で本文を読む。
 
-**OPREQを手書きの封筒で渡さない。** 本文JSONから `python3 scripts/oprc-prepare.py <本文.json> --output <依頼.json>` で作成・検証し、承認済み依頼はCoordinatorが送信wrapperで登録・通知まで実行する。生成・検証は送信承認ではなく、配備済client/serverの検査も省略しない。
-
-送信wrapperの`sync_unobservable`(exit 4)は停止の証拠ではない。**同じOSユーザー・同じ認証情報のまま、実行基盤の承認付きsandbox外実行**(Codexでは`exec_command`の`sandbox_permissions=require_escalated`)で同じ `remote.sh status homelab-ops` を確認し、稼働と直近同期が成立したら同じwrapperをその実行環境で再実行する。これはOSユーザーの切替や新しい接続権限の取得ではなく、EXEC-082の禁止は維持する。wrapper自身はsandbox外実行の要求・engine起動を行わない。**sandbox外実行の承認が拒否された場合は停止して理由を報告し、別経路で送らない。** ホスト側でも停止が確認された場合だけ、通常シェルからのengine起動を依頼する。
+**OPREQを手書きの封筒で渡さない。** 本文JSONから `python3 scripts/oprc-prepare.py <本文.json> --output <依頼.json>` で作成・検証し、承認済み依頼はCoordinatorが送信wrapperで登録し、通知文を送るまで実行する。生成・検証は送信承認ではなく、配備済client/serverの検査も省略しない。
 
 ## `docs/ai/status.md` の維持
 
