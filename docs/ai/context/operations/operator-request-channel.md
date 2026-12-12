@@ -16,7 +16,7 @@ ansy: Coordinator
 quory: 専用spool(inbox / events)   ← ここが受理済みrequestの正式な保管先
   │
   ▼
-Yoshinobu が quory で Operator セッションを起動   ← **自動起動しない**
+Operator セッション(Yoshinobu が quory の new-session.sh で起動し常駐)が通知または list-pending で気づく   ← **request登録はセッションを起動しない**
   │
   ▼
 Operator が accept し、許可された範囲で調査 → OPRES または DEVREQ を作成
@@ -156,10 +156,10 @@ server setup templateにscheduleを登録しない。git pull・template登録�
 
 1. `operator-channel show-status <request-id>`
 2. `operator-channel show-request <request-id>`
-3. purpose、target、requested_information、unconfirmedを整理してYoshinobuへ提示する。
+3. purpose、target、requested_information、unconfirmedを整理する。読むだけで済む依頼はYoshinobuへの確認なしで次へ進む。状態を変える手順を含む依頼は、整理した内容をYoshinobuへ提示し、その手順の前で止まる。
 4. 調査に必要なRole、Policy、実効権限を確認する。
 5. 対応する場合だけ`accept-request`を実行する。
-6. 対応しない場合は理由を整理して`reject-request`を実行する。
+6. 対応しない場合は理由を整理して`reject-request`を実行する(Yoshinobuの確認を通す)。
 
 ### request IDを指定されていない場合
 
