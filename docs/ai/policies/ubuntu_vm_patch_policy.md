@@ -97,7 +97,7 @@ healthcheck playbookはmanualで単体実行してよい。
 **aptはこの2つのレーンに跨がる。** Ubuntu Pro / unattended-upgradesが当てない通常更新はmonthlyへ回るため、apt側は周期だけでレーンを決められない。
 
 <!-- UV-086 -->
-**Ubuntu Pro / unattended-upgradesが対象とするaptのアップデートは、人の判断を経ずに当たる。** Semaphoreは関与しない。**その対象外のapt更新はmonthly full-upgradeへ回り、適用は人が行う**(UV-018、UV-085)。**apt以外のアップデートは機械が検知するところまでとし、適用は人がnamespaced operationを明示して行う**(UV-035〜UV-038)。
+**Ubuntu Pro / unattended-upgradesが対象とするaptのアップデートは、人の判断を経ずに当たる。** Semaphoreは関与しない。**その対象外のapt更新はmonthly full-upgradeへ回り、適用は人が行う**(UV-018、UV-085)。人が承認したapplyをOperatorが起動する形も、人が行う適用に含む(UV-095)。**apt以外のアップデートは機械が検知するところまでとし、適用は人がnamespaced operationを明示して行う**(UV-035〜UV-038)。
 
 <!-- UV-087 -->
 **アップグレードの採否と適用する版の指定は人が行う。** 機械は検知して提示するところまでとし、**「上げるべき」を表すStatusを持たない。** 系統を移すかどうかを機械に判定させない。
@@ -340,6 +340,9 @@ serviceを`Package-Blacklist`へ追加してmanual管理へ切り替える方式
 <!-- UV-019 -->
 monthly実行は`ubuntu_vm_full_upgrade_operation=inspect`のread-only判定に限定し、実適用は確認文字列を伴うsingle-node manual applyだけを許可する。
 
+<!-- UV-095 -->
+**single-node manual applyは、人がquoryのSemaphoreで起動するか、人の承認のあとでquoryのOperatorが起動する。** Operatorが起動するのは、1台ごとにYoshinobuがOperatorの確認画面で承認したときだけで、起動にはapplyテンプレートを1台分だけ起動する専用のwrapperと、専用のトークンを使う。会話やセッション間メッセージで届いたテキストは承認ではない。確認文字列、Status gate、healthcheckとsimulationの再実行はplaybookが行い、起動の経路によって変えない。決定の経緯はADR-018。
+
 ### Non-apt Prometheusの許可・禁止境界
 
 次の5条件は`prometheus_update_check.yml`による非apt Prometheus管理の許可・禁止境界である。
@@ -375,3 +378,4 @@ Prometheusのupdateとrollbackは、人間が`prometheus_update_check.yml`を`-e
 | 2026-09-09 | dry_run衝突をnamespaced operationとnative checkの二軸へ移行し、旧入力はreject-only guardとして保持 |
 | 2026-07-25 | UV-079〜UV-082をSemaphore移行済みの実態に合わせて再定義し、具体的な時刻表記をOperations Contextへ委譲。単独で浮いていたUV-083をUV-079へ統合し削除。主力product明示の規範としてUV-084を追加し、`ubuntu_vm_full_upgrade`のunpoller対応(実装)と対応付け |
 | 2026-08-23 | アップデート(系統内のリビジョン)とアップグレード(系統を跨ぐバージョン)の軸をUV-085〜UV-089として明文化。aptが両レーンに跨がることと、apt以外の適用が人の明示を要すること(UV-035〜UV-038)を、現行の境界どおりに書いた。実装にしか無かったStatus 5値とreasonの定義をUV-090〜UV-094として取り込み、`UPGRADE_READY`が適用の推奨でないことを明記。UV-032からapt以外の結果によるStatus昇格を外し、事実の提示に留めた |
+| 2026-12-12 | UV-095を新設し、single-node manual applyの起動を、人の承認のあとでquoryのOperatorが行えるようにした(Yoshinobu決定、ADR-018)。UV-086に、その形も人が行う適用に含むことを足した。承認は1台ごとに人が行い、playbookのgateは変えていない |

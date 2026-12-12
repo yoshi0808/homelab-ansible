@@ -31,6 +31,13 @@ repoにrelease upgradeを実行する経路は無く、実施は人の手によ�
 5. apply中のservice restart影響を考慮し、対象となる自律復旧muteが設定されたことを確認する。
 6. apply、reboot要否、起動完了、post-check、通知、reportを確認する。
 
+起動は、人がquoryのSemaphoreから行うか、quoryのOperatorが行う(Policy UV-095、ADR-018)。Operatorが起動するときの流れは次のとおり。
+
+- Operatorは直近のinspectの結果を読み、対象ノードのStatusとreasonを示して、1台ずつ確認画面でYoshinobuの承認を求める。BLOCKED / MAJOR_UPGRADE_DETECTEDのノードは候補にしない。
+- 承認されたら、quory上のwrapper(operator-runtimeの `bin/semaphore-ubuntu-apply <node>`)がapplyテンプレートを1台分だけ起動する。inspectかapplyのjobが動いている間、直近のinspectがsuccessでないとき、35日より古いときは、wrapperが起動しない。
+- jobが終わるまで見届け、失敗したら次のノードへ進まない。quoryは最後にする(reboot要なら、jobの終了の約60秒後にOperatorのセッションも切れる)。
+- 上の手順のうち、確認文字列、healthcheckとsimulationの再実行、Status gate、muteはplaybookが行うので、起動の経路によって変わらない。
+
 Prometheusのmanual updateとrollbackは`prometheus_update_check.yml`を人間が明示実行することで行う(Policy §7 UV-035〜UV-039、2026-07-25更新)。実行判断は人間が行い、artifactのdownload・backup・binary差し替え・restart・health確認はplaybookが一括して行う。
 
 ## 既知の落とし穴: monnie の grafana 更新

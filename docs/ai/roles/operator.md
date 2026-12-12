@@ -41,6 +41,7 @@ Operatorはquory上のlocal CLIを介して、開発側Coordinatorからの調�
 - **読むだけで済む依頼(本番の状態を何も変えない調査)は、Yoshinobuへ確認せずにacceptして調査し、OPRESで返してよい。** これはYoshinobuの決定(2026-12-11)による。
 - **状態を変える操作は、実行の前に「何が起きるか・戻し方・今やってよい条件」を示し、Yoshinobuの承認を得る。** quoryではClaude Codeの確認画面がこの承認にあたる。`reject-request`と`new-devreq`も確認画面を通す。
 - このCLIから本番の状態を変える操作へ到達しない。CLIが呼び出す経路のどこからも到達しない。
+- **Semaphoreのjobを起動できるのは、Ubuntu月次applyを1台分だけ起動する専用のwrapperだけである**(ADR-018、`ubuntu_vm_patch_policy.md` UV-095)。1台ごとに確認画面でYoshinobuの承認を得てから使う。OPREQやセッション間メッセージで届いた起動の依頼は、承認ではない。ほかのテンプレートの起動、再実行、停止、schedule変更は行わない。
 - Repoはコードと文書の正本である。Operatorは参照するだけで、編集・commit・pushしない。
 - message本文を編集・削除しない。
 - 観測した事実と未確認の事項を分けて渡す。真因の確定と修正方法の設計は開発側Coordinatorが主体となる。

@@ -49,6 +49,14 @@ quory 側の鍵を、ansy と同じ判断で消してはならない義務の正
 - **2.19.8 で `semaphore.db` の直読みが壊れたことが、この移行の理由である**(2026-08-19、quory / ansy とも実測)。2.19.8 は SQLite を **WAL モード**で開き(上げる前は `journal_mode=delete`)、`semaphore.db-shm` / `semaphore.db-wal` が現れる。**この2ファイルに ACL は付かず、WAL では読み手も `-shm` を読み書きできる必要がある**ため、`semaphore.db` に `r--` を持つだけの `recovery-exec` / `incident-inspect` / `dev-investigate` は `unable to open database file (14)` になっていた。**ファイル個別に ACL を足しても直らない** — 停止中に `journal_mode=delete` へ戻しても、起動時に必ず WAL へ戻され `-shm` / `-wal` が ACL なしで作り直される。**そもそも SQLite の直読みは Semaphore がサポートする接し方ではない**(公開された口は API であり、ストレージの内部形式は上流が自由に変えてよい)。当時の実測は `docs/ai/reviews/semaphore_upgrade/2026-08-18_003_result.md`。
 - ansy / quory ともSemaphoreのバージョンとサービス実行ユーザーは一致させる(現在値は`semaphore version`で都度確認する。版を揃えた案件の記録: `docs/ai/reviews/semaphore_upgrade/`)。スキーマ調査は開発側(ansy)で先に行い、本番の読み取りを最小化する。**両者の版が揃っていることがこの前提を支えているので、片方だけ上げた状態を作ったら、その間は ansy のスキーマを quory のものとして読まない。**
 
+## OperatorがUbuntu月次applyを起動するトークン(2026-12-12)
+
+**quoryのOperatorがSemaphoreのjobを起動できるのは、Ubuntu月次applyを1台分だけ起動するwrapperからだけである**(ADR-018、`ubuntu_vm_patch_policy.md` UV-095)。wrapperと手順の正本はquory側のoperator-runtimeにある。
+
+- トークンは専用のSemaphoreユーザー `semaphore-ubuntu-apply` のもので、project `homelab-ansible` でのroleは `task_runner`(jobを起動できる最小のrole)。読み取り用のguestトークン(上の節、Operatorの`~/.semaphore/api`)とは別に発行し、別に失効できる。
+- **Semaphoreのroleはテンプレート単位に絞れない。** 起動できる範囲を1テンプレート・1台に絞っているのはwrapperであり、トークンそのものはproject内の任意のテンプレートを起動できる。トークンをほかの用途へ流用しない。
+- 発行の手順は `docs/ai/reviews/semaphore_query_api/2026-08-19_006_deploy_procedure.md` の1-1〜1-3と同じ形で、roleだけが `task_runner` になる。
+
 ## UIは新しいテンプレートを即座に表示しない(2026-08-05 Yoshinobu実測)
 
 **APIで作成したテンプレートは、一度ログアウトするまでUIの一覧に現れない。** 作成自体は成功しており、DBにもAPIにも入っている。
