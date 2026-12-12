@@ -48,6 +48,10 @@ class NetworkTests(unittest.TestCase):
         original = yaml.safe_load(subprocess.run(
             ['git', 'show', 'ca09ea7:roles/ubuntu_ipv6_disable/defaults/main.yml'],
             cwd=REPO, capture_output=True, text=True, check=True).stdout)
+        # ansy no longer runs the agmsg server (Docker, tcp:8788); ADR-017.
+        original['ubuntu_ipv6_disable_services']['ansy'] = ['semaphore']
+        original['ubuntu_ipv6_disable_ports']['ansy'] = ['tcp:3000']
+        original['ubuntu_ipv6_disable_http']['ansy'] = ['3000/']
         for key in ('ubuntu_ipv6_disable_services', 'ubuntu_ipv6_disable_ports', 'ubuntu_ipv6_disable_http'):
             self.assertEqual(current[key], original[key])
         for host in ('ansy', 'authy', 'quory', 'sandbox'):

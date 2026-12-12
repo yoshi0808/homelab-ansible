@@ -7,12 +7,12 @@ ubuntu_ipv6_disable_deadman_seconds: 600
 ubuntu_ipv6_disable_recovery_evidence: {}
 ubuntu_ipv6_disable_report_dir: "{{ playbook_dir }}/../reports/ubuntu_ipv6_disable/{{ inventory_hostname }}"
 ubuntu_ipv6_disable_services:
-  ansy: [docker, semaphore]
+  ansy: [semaphore]
   monnie: [prometheus, grafana-server, loki, unpoller, alloy]
   authy: [freeradius]
   quory: [semaphore, corosync-qnetd]
 ubuntu_ipv6_disable_ports:
-  ansy: ['tcp:8788', 'tcp:3000']
+  ansy: ['tcp:3000']
   monnie: ['tcp:3000', 'tcp:3100', 'tcp:9096', 'tcp:9090', 'tcp:9130', 'udp:514']
   authy: ['udp:1812', 'udp:1813']
   quory: ['tcp:3000', 'tcp:5403']
@@ -25,7 +25,7 @@ ubuntu_ipv6_disable_outbound_udp:
       port_range: [32768, 60999]
       reason: FreeRADIUS proxy_requests=yes uses automatically allocated UDP sockets for outbound proxy requests; these are not service listeners.
 ubuntu_ipv6_disable_http:
-  ansy: ['8788/', '3000/']
+  ansy: ['3000/']
   monnie: ['3000/api/health', '3100/ready', '9090/-/healthy', '9130/metrics']
   quory: ['3000/']
 # Missing entries use controller, preserving the existing route for overrides.

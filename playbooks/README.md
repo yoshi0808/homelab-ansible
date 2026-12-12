@@ -130,7 +130,6 @@ Semaphoreのロールバックは復旧をdpkgの状態に依存させないた�
 
 | Playbook | 対象 | 用途 | `tester-gate` | 主な role / 実装 |
 | --- | --- | --- | --- | --- |
-| [`agmsg_server_setup.yml`](agmsg_server_setup.yml) | `ansy` | **廃止(ADR-017)。実行しない。撤去の手順は `docs/ai/context/operations/agent-messaging.md` の冒頭。** agmsg リファレンスサーバ(Docker + nginx TLS終端)を常駐配備。到達範囲はquoryのみに限定(R2)、証明書は既存fullchainを参照(R11)し置き換わりを検知してnginxをreload(R10)。team作成・E2EE・remote接続は対象外(段3) | `check-mode-native` | `agmsg_server` |
 | [`semaphore_db_backup.yml`](semaphore_db_backup.yml) | `pve1`/`pve2`（選定）、quory(delegate_to) | quoryのSemaphore project backup API JSON（template/scheduleを検証）と参考用config.jsonを2点1世代でSynology NFSへ退避、原子的確定・世代ローテーション | `risk-accepted` | `semaphore_db_backup` |
 | [`semaphore_templates_setup.yml`](semaphore_templates_setup.yml) | `quory` | Semaphoreの「押せるボタン」定義(名前・playbook・引数・survey vars)をリポジトリのカタログからSemaphore REST APIへ冪等にreconcile。削除はしない | `check-mode-native` | `semaphore_templates` |
 | [`systemd_timers.yml`](systemd_timers.yml) | `target_hosts`（既定`control_nodes`） | Ansible定期実行用systemd timerを管理 | `check-mode-native` | `systemd_timers` |
