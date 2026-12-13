@@ -17,7 +17,7 @@ import unittest
 
 import yaml
 
-from test_playbook import ROLE, REPO
+from test_playbook import ROLE, REPO, prepare_dracut_definition
 
 
 STUB = r'''#!/usr/bin/python3
@@ -154,6 +154,7 @@ class TransactionPlaybookTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.role = self.root / 'roles/ubuntu_ipv6_disable'
         shutil.copytree(ROLE, self.role, ignore=shutil.ignore_patterns('__pycache__'))
+        prepare_dracut_definition(self.root)
         self.state = self.root / 'state'
         (self.root / 'clock').write_text('1700000000')
         (self.root / 'boot-id').write_text('11111111-1111-1111-1111-111111111111')

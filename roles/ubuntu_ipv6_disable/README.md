@@ -142,3 +142,10 @@ if not result['ok']:
     raise SystemExit('Restoration incomplete; keep pending and investigate')
 PY
 ```
+
+## dracut 設定の補助観測
+
+verify は `dracut_no_network` role の定義を参照して設定ファイルの存在を観測し、
+コンソールとJSON reportの `dracut_no_network` に記録する。欠落・通常ファイル以外・
+観測失敗は警告に留め、既存の `status`、`checks`、assert の合否には加えない。
+配置内容と使い方は [dracut_no_network](../dracut_no_network/README.md) を参照。

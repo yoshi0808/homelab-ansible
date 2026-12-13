@@ -1,0 +1,24 @@
+---
+# tester-gate: check-mode-native — read-only preflight always runs; copy uses native check mode to display its diff without writing.
+- name: Validate a single explicit dracut target before connecting
+  hosts: localhost
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Require one literal allowed inventory hostname
+      ansible.builtin.assert:
+        that:
+          - target_host is defined
+          - target_host | default('') is string
+          - target_host | default('') is match('^[A-Za-z0-9_][A-Za-z0-9_.-]*$')
+          - target_host | default('') in hostvars
+          - target_host | default('') in (['ansy', 'monnie', 'authy', 'quory'] + groups.get('sandbox_nodes', []))
+        fail_msg: Supply -e target_host=<one inventory hostname>; sandbox_nodes are also supported.
+
+- name: Place the dracut network omission configuration on one target
+  hosts: "{{ target_host | default('__invalid_target__') }}"
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  roles:
+    - role: dracut_no_network

@@ -49,6 +49,7 @@
     ubuntu_ipv6_disable_armed: false
     ubuntu_ipv6_disable_restore_check: {}
     ubuntu_ipv6_disable_pending_recovery: {}
+    ubuntu_ipv6_disable_dracut: {}
     ubuntu_ipv6_disable_observed_phase: "{{ ubuntu_ipv6_disable_phase if ubuntu_ipv6_disable_mode == 'verify' else '適用前' }}"
     ubuntu_ipv6_disable_connection:
       host: "{{ ansible_host | default(inventory_hostname) }}"
@@ -139,6 +140,7 @@
           ipv4_preflight: "{{ ubuntu_ipv6_disable_ipv4_preflight | default([]) }}"
           controller_ipv4: "{{ ubuntu_ipv6_disable_controller_after }}"
           monitoring_healthcheck: "{{ ubuntu_ipv6_disable_monitoring }}"
+          dracut_no_network: "{{ ubuntu_ipv6_disable_dracut }}"
           recovery_evidence: "{{ ubuntu_ipv6_disable_recovery_evidence }}"
           automatic_recovery: "{{ ubuntu_ipv6_disable_recovery_result | default({}) }}"
           pending_recovery: "{{ ubuntu_ipv6_disable_pending_recovery }}"

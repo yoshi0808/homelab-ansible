@@ -1,0 +1,3 @@
+---
+# Definition shared by placement and ubuntu_ipv6_disable's advisory observation.
+dracut_no_network_config_path: /etc/dracut.conf.d/90-no-network.conf

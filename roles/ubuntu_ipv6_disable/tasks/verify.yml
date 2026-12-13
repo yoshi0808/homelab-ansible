@@ -1,4 +1,7 @@
 ---
+- name: Observe advisory dracut configuration presence
+  ansible.builtin.import_tasks: dracut_observation.yml
+
 - name: Read post-operation observations without placing a collector on target
   ansible.builtin.command:
     argv: [/usr/bin/python3, -c, "{{ lookup('ansible.builtin.file', role_path + '/files/state.py') }}", inspect]

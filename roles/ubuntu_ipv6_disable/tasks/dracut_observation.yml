@@ -1,0 +1,31 @@
+---
+# Advisory only: never add this evidence to the required checks or status.
+- name: Load the dracut role's configuration definition
+  ansible.builtin.include_vars:
+    file: "{{ role_path }}/../dracut_no_network/vars/main.yml"
+    name: ubuntu_ipv6_disable_dracut_definition
+
+- name: Observe the dracut omission configuration without changing it
+  ansible.builtin.stat:
+    path: "{{ ubuntu_ipv6_disable_dracut_definition.dracut_no_network_config_path }}"
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  register: ubuntu_ipv6_disable_dracut_stat
+  failed_when: false
+  check_mode: false
+
+- name: Record advisory dracut configuration evidence
+  ansible.builtin.set_fact:
+    ubuntu_ipv6_disable_dracut:
+      path: "{{ ubuntu_ipv6_disable_dracut_definition.dracut_no_network_config_path }}"
+      exists: "{{ ubuntu_ipv6_disable_dracut_stat.stat.exists | default(none) }}"
+      is_regular: "{{ ubuntu_ipv6_disable_dracut_stat.stat.isreg | default(false) }}"
+      observation_error: "{{ ubuntu_ipv6_disable_dracut_stat.msg | default('') }}"
+
+- name: Warn when dracut omission configuration is missing or unobservable
+  ansible.builtin.debug:
+    msg: "WARNING: dracut configuration is missing, not a regular file, or unobservable: {{ ubuntu_ipv6_disable_dracut }}"
+  when: >-
+    not (ubuntu_ipv6_disable_dracut.exists | default(false, true) | bool)
+    or not ubuntu_ipv6_disable_dracut.is_regular | bool

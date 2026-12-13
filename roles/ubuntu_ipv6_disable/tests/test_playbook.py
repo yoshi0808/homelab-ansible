@@ -19,6 +19,17 @@ ROLE = Path(__file__).resolve().parents[1]
 REPO = ROLE.parents[1]
 
 
+def prepare_dracut_definition(root):
+    """Use the shared definition with an advisory destination confined to /tmp."""
+    definition = root / 'roles/dracut_no_network/vars'
+    definition.mkdir(parents=True)
+    config = root / 'advisory-dracut.conf'
+    values = yaml.safe_load((REPO / 'roles/dracut_no_network/vars/main.yml').read_text())
+    values['dracut_no_network_config_path'] = str(config)
+    (definition / 'main.yml').write_text(yaml.safe_dump(values))
+    return config
+
+
 class PlaybookTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -26,6 +37,7 @@ class PlaybookTests(unittest.TestCase):
         cls.root = Path(cls.temp.name)
         role = cls.root / 'roles/ubuntu_ipv6_disable'
         shutil.copytree(ROLE, role, ignore=shutil.ignore_patterns('__pycache__'))
+        cls.dracut_config = prepare_dracut_definition(cls.root)
         cls.inventory = cls.root / 'inventory.yml'
         cls.inventory.write_text(yaml.safe_dump(dict(all=dict(children=dict(
             sandbox_nodes=dict(hosts=dict(decoy_one=dict(ansible_connection='local', ansible_user='fixture', ansible_become=False),
@@ -92,6 +104,31 @@ class PlaybookTests(unittest.TestCase):
         self.assertIsInstance(report['before']['pending'], type(None))
         self.assertIsInstance(report['checks']['ipv4_services'], list)
         self.assertIsInstance(report['controller_ipv4']['http'], list)
+        self.assertFalse(report['dracut_no_network']['exists'])
+        self.assertIn('WARNING: dracut configuration', result.stdout)
+
+    def test_dracut_presence_does_not_change_status_or_checks(self):
+        reports = []
+        for present in (False, True):
+            if present:
+                self.dracut_config.write_text('fixture\n')
+            try:
+                result = self.execute(dict(ubuntu_ipv6_disable_mode='verify'), check=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn('verified', result.stdout)
+                self.assertIn('dracut_no_network', result.stdout)
+                self.assertEqual('WARNING: dracut configuration' in result.stdout, not present)
+                result = self.execute(dict(ubuntu_ipv6_disable_mode='verify'))
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                report = max((json.loads(p.read_text()) for p in (self.root / 'reports').glob('*.json')),
+                             key=lambda r: r['collected_at'])
+                self.assertEqual(report['dracut_no_network']['exists'], present)
+                reports.append(report)
+            finally:
+                if present:
+                    self.dracut_config.unlink()
+        self.assertEqual(reports[0]['status'], reports[1]['status'])
+        self.assertEqual(reports[0]['checks'], reports[1]['checks'])
 
     def test_failed_verification_is_reported_and_returns_nonzero(self):
         old = self.sensor.read_text()

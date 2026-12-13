@@ -1,0 +1,34 @@
+---
+# Safety classification: see playbooks/dracut_no_network.yml.
+- name: Require a single supported role target
+  ansible.builtin.assert:
+    that:
+      - ansible_play_hosts_all | length == 1
+      - inventory_hostname in (['ansy', 'monnie', 'authy', 'quory'] + groups.get('sandbox_nodes', []))
+
+- name: Read dracut prerequisites without deploying a collector
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -c, "{{ lookup('ansible.builtin.file', role_path + '/files/observe.py') }}"]
+    stdin: "{{ {'config_path': dracut_no_network_config_path} | to_json }}"
+  register: dracut_no_network_observation_raw
+  changed_when: false
+  check_mode: false
+
+- name: Evaluate dracut stop reasons
+  ansible.builtin.set_fact:
+    dracut_no_network_stop_reasons: "{{ dracut_no_network_observation_raw.stdout | from_json | dracut_no_network_reasons }}"
+
+- name: Stop before placement when early boot networking is required or unknown
+  ansible.builtin.assert:
+    that: dracut_no_network_stop_reasons | length == 0
+    fail_msg: "{{ dracut_no_network_stop_reasons | join('; ') }}"
+
+# copy simulates placement and shows the actual content diff under --check.
+# Do not force check_mode:false here: this is the role's only persistent write.
+- name: Place the dracut network omission configuration
+  ansible.builtin.copy:
+    src: "{{ dracut_no_network_config_path | basename }}"
+    dest: "{{ dracut_no_network_config_path }}"
+    owner: root
+    group: root
+    mode: '0644'
