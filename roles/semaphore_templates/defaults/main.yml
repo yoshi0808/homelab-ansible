@@ -300,6 +300,17 @@ semaphore_templates_catalog:
           values: [{ name: ansy, value: ansy }, { name: monnie, value: monnie }, { name: authy, value: authy }, { name: quory, value: quory }] }
       - { name: ubuntu_vm_full_upgrade_confirm, title: ubuntu_vm_full_upgrade_confirm, required: true, description: "アップグレードの対象ノードを指定します" }
 
+  - playbook: playbooks/initramfs_rebuild_reboot.yml
+    class: UN-SAFE
+    title: Initramfs rebuild reboot
+    class_reason: "running kernel initramfs rebuild and reboot; quory post is read-only"
+    survey_vars:
+      - { name: target_host, title: node, required: true, type: enum,
+          values: [{ name: ansy, value: ansy }, { name: monnie, value: monnie }, { name: authy, value: authy }, { name: quory, value: quory }] }
+      - { name: initramfs_rebuild_reboot_confirm, title: confirm, required: true, description: "対象ノード名を再入力" }
+      - { name: initramfs_rebuild_reboot_phase, title: phase, required: true, type: enum, default_value: rebuild,
+          values: [{ name: rebuild, value: rebuild }, { name: post, value: post }] }
+
   # --- Prometheus update/rollback: apply / check / rollback の3template -----
   # AC3の実例そのもの(variant: rollback)。titleは3件とも省略時の機械変換
   # ("Prometheus update check")に揃う — 手作業では"Prometheus update"と

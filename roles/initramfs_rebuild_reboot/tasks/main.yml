@@ -1,0 +1,125 @@
+---
+# Safety classification is in the calling playbook header.
+- name: Require one supported target even when the role is called directly
+  ansible.builtin.assert:
+    that:
+      - ansible_play_hosts_all | length == 1
+      - inventory_hostname in (['ansy', 'monnie', 'authy', 'quory'] + groups.get('sandbox_nodes', []))
+      - initramfs_rebuild_reboot_confirm | default('') == inventory_hostname
+      - initramfs_rebuild_reboot_phase in ['rebuild', 'post']
+      - initramfs_rebuild_reboot_phase != 'post' or inventory_hostname == 'quory'
+
+- name: Load canonical dracut path
+  ansible.builtin.include_vars:
+    file: "{{ role_path }}/../dracut_no_network/vars/main.yml"
+    name: initramfs_rebuild_reboot_dracut
+
+- name: Read canonical dracut configuration on target
+  ansible.builtin.slurp:
+    src: "{{ initramfs_rebuild_reboot_dracut.dracut_no_network_config_path }}"
+  register: initramfs_rebuild_reboot_conf
+  check_mode: false
+
+- name: Require exact canonical configuration before any mutation
+  ansible.builtin.assert:
+    that:
+      - >-
+        initramfs_rebuild_reboot_conf.content | b64decode ==
+        lookup('ansible.builtin.file', role_path + '/../dracut_no_network/files/' +
+        (initramfs_rebuild_reboot_dracut.dracut_no_network_config_path | basename), rstrip=false)
+
+- name: Wait for startup completion before quory post observations
+  ansible.builtin.import_tasks: settle.yml
+  when: initramfs_rebuild_reboot_phase == 'post'
+
+- name: Collect current evidence and validate quory membership
+  ansible.builtin.import_tasks: observe.yml
+
+- name: Inspect the retained quory baseline
+  ansible.builtin.import_tasks: post.yml
+  when: initramfs_rebuild_reboot_phase == 'post'
+
+- name: Show the check mode plan
+  ansible.builtin.debug:
+    msg: >-
+      CHECK ONLY: would rebuild the running kernel initramfs, inspect it as root,
+      mute authy/monnie, then reboot and compare. quory: retain baseline and reserve
+      reboot in 60 seconds; after restart run phase=post through the same wrapper.
+      No rebuild, mute, reboot or record write is performed.
+  when: ansible_check_mode
+
+- name: Rebuild and reboot after prerequisites pass
+  when:
+    - not ansible_check_mode
+    - initramfs_rebuild_reboot_phase == 'rebuild'
+  tags: [destructive]
+  block:
+    - name: Begin a new quory attempt and invalidate previous success evidence
+      ansible.builtin.import_tasks: begin.yml
+      when: inventory_hostname == 'quory'
+
+    - name: Retain the before observation in memory
+      ansible.builtin.set_fact:
+        initramfs_rebuild_reboot_before: "{{ initramfs_rebuild_reboot_observation }}"
+
+    - name: Rebuild only the running kernel initramfs
+      ansible.builtin.command:
+        argv: [update-initramfs, -u, -k, "{{ initramfs_rebuild_reboot_before.kernel }}"]
+      changed_when: true
+
+    - name: Inspect the rebuilt initramfs and stop without reboot on failure
+      block:
+        - name: List rebuilt initramfs as root
+          ansible.builtin.command:
+            argv: [lsinitrd, "/boot/initrd.img-{{ initramfs_rebuild_reboot_before.kernel }}"]
+          environment:
+            LC_ALL: C
+          register: initramfs_rebuild_reboot_listing
+          changed_when: false
+          failed_when: false
+
+        - name: Require complete acceptable dracut contents
+          ansible.builtin.assert:
+            that: initramfs_rebuild_reboot_listing | initramfs_listing_ok
+      rescue:
+        - name: Report that rebuilt image remains on disk and reboot was not started
+          ansible.builtin.fail:
+            msg: >-
+              initramfs inspection failed. Rebuilt /boot/initrd.img-{{ initramfs_rebuild_reboot_before.kernel }}
+              remains on disk. No mute or reboot was started; investigate before rebooting.
+
+    - name: Mute autonomous recovery before authy or monnie reboot
+      ansible.builtin.include_role:
+        name: recovery_mute
+        tasks_from: set
+      vars:
+        recovery_mute_target: "{{ inventory_hostname }}"
+        recovery_mute_minutes: 120
+        recovery_mute_reason: "initramfs_rebuild_reboot: {{ inventory_hostname }} planned reboot"
+      when: inventory_hostname in ['authy', 'monnie']
+
+    - name: Schedule quory reboot and retain its baseline
+      ansible.builtin.import_tasks: quory.yml
+      when: inventory_hostname == 'quory'
+
+    - name: Reboot and compare in the same session
+      when: inventory_hostname != 'quory'
+      block:
+        - name: Reboot and wait for reconnection
+          ansible.builtin.reboot:
+            reboot_timeout: 300
+
+        - name: Wait for startup completion after reconnecting
+          ansible.builtin.import_tasks: settle.yml
+
+        - name: Collect state after reboot
+          ansible.builtin.import_tasks: observe.yml
+
+        - name: Require a newer boot and healthy post state
+          ansible.builtin.assert:
+            that: initramfs_rebuild_reboot_before | initramfs_post_ok(initramfs_rebuild_reboot_observation, inventory_hostname)
+
+        - name: Show authy manual followup
+          ansible.builtin.debug:
+            msg: "manual_followup: 人が Wi-Fi 認証を確認してください。"
+          when: inventory_hostname == 'authy'

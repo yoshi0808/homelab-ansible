@@ -57,6 +57,10 @@ quory 側の鍵を、ansy と同じ判断で消してはならない義務の正
 - **Semaphoreのroleはテンプレート単位に絞れない。** 起動できる範囲を1テンプレート・1台に絞っているのはwrapperであり、トークンそのものはproject内の任意のテンプレートを起動できる。トークンをほかの用途へ流用しない。
 - 発行の手順は `docs/ai/reviews/semaphore_query_api/2026-08-19_006_deploy_procedure.md` の1-1〜1-3と同じ形で、roleだけが `task_runner` になる。
 
+## Operatorがinitramfsの作り直しと再起動を起動するトークン(2026-12-13)
+
+ADR-019。wrapper `bin/semaphore-initramfs-reboot`(operator-runtime)がテンプレート `UN-SAFE: Initramfs rebuild reboot` を1台分だけ起動する。トークンは専用ユーザーの `task_runner` のもので、`~/.semaphore/initramfs-reboot-token` に置き、上の2つのトークンとは別に発行・失効する。roleがテンプレート単位に絞れないこと、ほかの用途へ流用しないことは上の節と同じ。
+
 ## UIは新しいテンプレートを即座に表示しない(2026-08-05 Yoshinobu実測)
 
 **APIで作成したテンプレートは、一度ログアウトするまでUIの一覧に現れない。** 作成自体は成功しており、DBにもAPIにも入っている。

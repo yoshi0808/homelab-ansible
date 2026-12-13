@@ -1,0 +1,21 @@
+---
+- name: Collect boot network and failed unit evidence as root
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -c, "{{ lookup('ansible.builtin.file', role_path + '/files/observe.py') }}"]
+    stdin: "{{ {'quory': inventory_hostname == 'quory'} | to_json }}"
+  register: initramfs_rebuild_reboot_raw
+  changed_when: false
+  check_mode: false
+
+- name: Parse evidence without accepting incomplete observations
+  ansible.builtin.set_fact:
+    initramfs_rebuild_reboot_observation: "{{ initramfs_rebuild_reboot_raw.stdout | from_json | initramfs_observation }}"
+
+- name: Show observed state
+  ansible.builtin.debug:
+    var: initramfs_rebuild_reboot_observation
+
+- name: Require complete qnetd evidence on quory
+  ansible.builtin.assert:
+    that: initramfs_rebuild_reboot_observation.qnetd | initramfs_qnetd_ok
+  when: inventory_hostname == 'quory'

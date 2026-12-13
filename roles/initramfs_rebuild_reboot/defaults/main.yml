@@ -1,0 +1,3 @@
+---
+initramfs_rebuild_reboot_phase: rebuild
+initramfs_rebuild_reboot_record_path: /var/lib/initramfs-rebuild-reboot/before.json

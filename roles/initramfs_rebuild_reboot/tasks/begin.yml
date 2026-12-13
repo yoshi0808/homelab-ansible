@@ -1,0 +1,28 @@
+---
+# Imported only inside the not ansible_check_mode mutation block, before rebuild.
+- name: Invalidate the previous quory reservation before rebuilding
+  ansible.builtin.file:
+    path: "{{ initramfs_rebuild_reboot_record_path }}"
+    state: absent
+
+- name: Create private baseline directory on quory
+  ansible.builtin.file:
+    path: "{{ initramfs_rebuild_reboot_record_path | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Generate this rebuild attempt identity
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -c, "import uuid; print(uuid.uuid4())"]
+  register: initramfs_rebuild_reboot_run
+  changed_when: false
+
+- name: Retain the current attempt independently of any reservation
+  ansible.builtin.copy:
+    content: "{{ {'schema': 1, 'node': inventory_hostname, 'run_id': initramfs_rebuild_reboot_run.stdout | trim} | to_nice_json }}\n"
+    dest: "{{ initramfs_rebuild_reboot_record_path }}.attempt"
+    owner: root
+    group: root
+    mode: '0600'

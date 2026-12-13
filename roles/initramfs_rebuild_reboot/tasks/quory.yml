@@ -1,0 +1,38 @@
+---
+# Imported only inside the not ansible_check_mode block.
+# --collect removes completed transient units; an existing active unit causes
+# systemd-run to fail rather than silently resetting its countdown.
+- name: Reserve quory reboot in sixty seconds
+  ansible.builtin.command:
+    argv: [systemd-run, --on-active=60s, --collect, --unit=initramfs-rebuild-reboot, /sbin/reboot]
+  changed_when: true
+
+- name: Observe reservation completion time and the boot which scheduled it
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -c
+      - >-
+        import json,time; from pathlib import Path;
+        print(json.dumps(dict(epoch=time.time(),boot_id=Path('/proc/sys/kernel/random/boot_id').read_text().strip())))
+  register: initramfs_rebuild_reboot_reservation
+  changed_when: false
+
+- name: Persist a baseline bound to this attempt and successful reservation
+  ansible.builtin.copy:
+    content: >-
+      {{ {'schema': 2, 'node': inventory_hostname, 'status': 'reserved',
+          'run_id': initramfs_rebuild_reboot_run.stdout | trim,
+          'reservation': initramfs_rebuild_reboot_reservation.stdout | from_json,
+          'before': initramfs_rebuild_reboot_before} | to_nice_json }}
+    dest: "{{ initramfs_rebuild_reboot_record_path }}"
+    owner: root
+    group: root
+    mode: '0600'
+
+- name: Explain job completion and required post phase
+  ansible.builtin.debug:
+    msg: >-
+      quory reboot reserved in 60 seconds. This job ends at reservation.
+      Operator session will stop. After restart, start a new Operator session
+      and run the same wrapper with quory --post to compare the retained baseline.

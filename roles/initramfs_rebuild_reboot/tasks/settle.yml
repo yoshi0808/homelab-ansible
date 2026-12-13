@@ -1,0 +1,15 @@
+---
+# Both running and degraded mean startup finished. A degraded boot must still
+# pass the later failed-unit difference check. Bound --wait even if PID1 stalls.
+- name: Wait at most 180 seconds plus 5 seconds kill grace for startup completion
+  ansible.builtin.command:
+    argv: [timeout, --kill-after=5s, 180s, systemctl, is-system-running, --wait]
+  register: initramfs_rebuild_reboot_settle
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Require a completed startup before collecting post failed units
+  ansible.builtin.assert:
+    that: initramfs_rebuild_reboot_settle | initramfs_settled_ok
+    fail_msg: Startup did not reach running or degraded within the bounded wait; post state is indeterminate.

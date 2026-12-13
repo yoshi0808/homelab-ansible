@@ -1,0 +1,26 @@
+---
+# tester-gate: check-mode-native — read-only prerequisites run in check mode; not ansible_check_mode gates rebuild, mute, record writes and reboot.
+- name: Validate one confirmed target before connecting
+  hosts: localhost
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Require a literal supported inventory node and matching confirmation
+      ansible.builtin.assert:
+        that:
+          - target_host | default('') is string
+          - target_host | default('') is match('^[A-Za-z0-9_][A-Za-z0-9_.-]*$')
+          - target_host | default('') in hostvars
+          - target_host | default('') in (['ansy', 'monnie', 'authy', 'quory'] + groups.get('sandbox_nodes', []))
+          - initramfs_rebuild_reboot_confirm | default('') == target_host | default('__missing__')
+          - initramfs_rebuild_reboot_phase | default('rebuild') in ['rebuild', 'post']
+          - initramfs_rebuild_reboot_phase | default('rebuild') != 'post' or target_host | default('') == 'quory'
+        fail_msg: Supply one target_host and identical initramfs_rebuild_reboot_confirm; phase=post is quory only.
+
+- name: Rebuild inspect and reboot one node
+  hosts: "{{ target_host | default('__invalid_target__') }}"
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  roles:
+    - role: initramfs_rebuild_reboot

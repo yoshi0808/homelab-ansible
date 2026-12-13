@@ -1,0 +1,19 @@
+---
+- name: Read the current quory attempt identity without writing
+  ansible.builtin.slurp:
+    src: "{{ initramfs_rebuild_reboot_record_path }}.attempt"
+  register: initramfs_rebuild_reboot_attempt
+  check_mode: false
+
+- name: Read quory retained baseline without writing
+  ansible.builtin.slurp:
+    src: "{{ initramfs_rebuild_reboot_record_path }}"
+  register: initramfs_rebuild_reboot_saved
+  check_mode: false
+
+- name: Require valid matching baseline newer boot and healthy post state
+  ansible.builtin.assert:
+    that: >-
+      initramfs_rebuild_reboot_saved.content | b64decode | from_json |
+      initramfs_record_ok(initramfs_rebuild_reboot_observation, inventory_hostname,
+      initramfs_rebuild_reboot_attempt.content | b64decode | from_json)

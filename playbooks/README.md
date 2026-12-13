@@ -125,6 +125,7 @@ Semaphoreのロールバックは復旧をdpkgの状態に依存させないた�
 | [`ubuntu_nightly.yml`](ubuntu_nightly.yml) | `radius_servers`, `monitoring_servers` | reboot-required判定、条件付き再起動、サービス確認 | `check-mode-native` | playbook内tasks、`monitoring_healthcheck` tasks |
 | [`ubuntu_ipv6_disable.yml`](ubuntu_ipv6_disable.yml) | `target_host` | Ubuntu 1台（ansy / monnie / authy / quory / sandbox_nodes）のIPv6禁止、verify、明示的rollback、接続断時の自動復元 | `check-mode-native` | `ubuntu_ipv6_disable` |
 | [`dracut_no_network.yml`](dracut_no_network.yml) | `localhost`, `target_host` | 1台（ansy / monnie / authy / quory / sandbox_nodes）を接続前に検査し、ネットワーク起動不要を確認してdracut設定1ファイルを配置 | `check-mode-native` | `dracut_no_network` |
+| [`initramfs_rebuild_reboot.yml`](initramfs_rebuild_reboot.yml) | `localhost`, `target_host`（ansy / monnie / authy / quory / sandbox_nodes の1台。authy / monnie のmuteはlocalhostへ委譲） | 実行中kernelのinitramfs再生成・中身検査・再起動・事後比較。quoryは60秒遅延予約後、別jobのphase=postで照合 | `check-mode-native` | `initramfs_rebuild_reboot`, `recovery_mute` |
 | [`ubuntu_vm_full_upgrade.yml`](ubuntu_vm_full_upgrade.yml) | `dev_nodes:control_nodes:radius_servers:monitoring_servers` | `ubuntu_vm_full_upgrade_operation` による inspect/apply | `check-mode-native` | `ubuntu_vm_full_upgrade` |
 
 ## 自動化基盤・バックアップ・開発補助
