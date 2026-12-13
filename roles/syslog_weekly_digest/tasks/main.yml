@@ -1,17 +1,17 @@
 ---
 # syslog_weekly_digest: monnieのLoki(直近7日)の要約を週次でSlack #syslog へ
 # 送る role。requirement:
-# docs/ai/reviews/syslog_weekly_digest/2026-09-01_001_requirement.md
-# 設計判断の正本は同ファイル §6(Coordinator確定、2026-09-03/09-04訂正)。
+# docs/ai/reviews/syslog_weekly_digest/2026-12-13_006_requirement_pattern_summary.md
+# Slackへパターン集計、controllerへマスク済み全文を保存する。
 #
 # 責務分離(skills/ansible-implementation-style「check系shellの責務分離」):
 # collector(files/syslog-weekly-digest-collect.py)は観測のみ。判定・
 # 整形・マスク・通知はこのファイルとfilter_plugins/syslog_weekly_digest.py
-# (syslog_weekly_digest_render_message)が持つ。
+# (syslog_weekly_digest_report / syslog_weekly_digest_render_result)が持つ。
 #
 # 検知(alerting)は実装しない — levelの値を発火条件・severityに使わず、
-# Slack statusは「収集できたか」だけで決める(collection ok→info /
-# collection失敗→error)。ログの中身(error件数の多寡)でstatusを変えない。
+# Slack statusは収集・保存・整形の成否で決める。ログの中身
+# (error件数の多寡)でstatusを変えない。
 
 - name: Run syslog digest collector (read-only Loki query; safe under --check)
   ansible.builtin.script:
@@ -54,32 +54,151 @@
   # 埋め込まれることがあるため、ここを塞がないとfinding 2の経路が残る。
   no_log: true
 
-- name: "Render digest message (single sanitize point; AC2/AC3/AC4)"
-  # 2026-09-04是正(finding 1・2): 旧版はJinjaテンプレート内でseries/
-  # no-levelテーブルを直接組み立て、error本文だけを別filterで文字数予算
-  # 切り詰め・マスクしていた。これを syslog_weekly_digest_render_message()
-  # へ統合し、(a) マスクをjob/host/lineすべてに、フォーマット後の文字列に
-  # 対して適用し、(b) 300文字の上限をマスク後の最終行に対して判定し、
-  # (c) 6,000字の予算をseries表を含む通知全体の累積文字数に対して判定
-  # する。結果として出てくる syslog_weekly_digest_message はすでに
-  # マスク済みであり、そのままSlackとdebug出力の両方へ渡せる
-  # (no_logは付けない — これは安全に表示してよい最終成果物)。
-  # series行数の上限は渡さない(2026-09-04是正、Coordinator指摘) —
-  # syslog_weekly_digest_render_message()はcollectorの出力
-  # (`syslog_weekly_digest_data.series.limit`)から直接読むため、呼び出し
-  # 側がここで別の値を渡す経路自体を作らない(値の二重化を防ぐ)。
+- name: Prepare masked final report
   ansible.builtin.set_fact:
-    syslog_weekly_digest_message: >-
-      {{ syslog_weekly_digest_data
-         | syslog_weekly_digest_render_message(syslog_weekly_digest_error_char_budget) }}
+    syslog_weekly_digest_report: >-
+      {{ syslog_weekly_digest_data | syslog_weekly_digest_report(
+           syslog_weekly_digest_reports_dir, syslog_weekly_digest_retention_days) }}
+  no_log: true
+
+- name: Reset storage state or remember report rendering failure
+  ansible.builtin.set_fact:
+    syslog_weekly_digest_storage_error: "{{ syslog_weekly_digest_report.error }}"
+    syslog_weekly_digest_expired: []
+  no_log: true
+
+- name: Inspect existing controller reports
+  when: (syslog_weekly_digest_storage_error | length) == 0
+  delegate_to: localhost
+  run_once: true
+  become: false
+  block:
+    - name: Inspect report directory
+      ansible.builtin.stat:
+        path: "{{ syslog_weekly_digest_reports_dir }}"
+      register: syslog_weekly_digest_directory
+      check_mode: false
+
+    - name: Find regular report files without following links or recursing
+      ansible.builtin.find:
+        paths: "{{ syslog_weekly_digest_reports_dir }}"
+        file_type: file
+        follow: false
+        recurse: false
+      register: syslog_weekly_digest_existing
+      when: syslog_weekly_digest_directory.stat.isdir | default(false)
+      check_mode: false
+
+    - name: Reject incomplete directory inspection
+      ansible.builtin.assert:
+        that: (syslog_weekly_digest_existing.skipped_paths | default({}) | length) == 0
+        fail_msg: "controller report directory could not be fully inspected"
+
+    - name: Select reports older than the retention boundary
+      ansible.builtin.set_fact:
+        syslog_weekly_digest_expired: >-
+          {{ syslog_weekly_digest_existing.files | default([])
+             | syslog_weekly_digest_expired(syslog_weekly_digest_data.window.until,
+                                           syslog_weekly_digest_retention_days) }}
+  rescue:
+    - name: Remember report inspection failure for notification and final failure
+      ansible.builtin.set_fact:
+        syslog_weekly_digest_storage_error: "{{ ansible_failed_result.msg | default('report inspection failed') }}"
+
+- name: Show report paths and deletion count under check mode
+  ansible.builtin.debug:
+    msg:
+      - "{{ 'Would write: ' if not syslog_weekly_digest_storage_error else 'Write disabled: ' }}{{ syslog_weekly_digest_report.txt_path }}"
+      - "{{ 'Would write: ' if not syslog_weekly_digest_storage_error else 'Write disabled: ' }}{{ syslog_weekly_digest_report.json_path }}"
+      - "Would delete: {{ (syslog_weekly_digest_expired | length) if not syslog_weekly_digest_storage_error else 0 }} files"
+  when: ansible_check_mode
+  delegate_to: localhost
+  run_once: true
+  become: false
+
+- name: Save reports and expire old reports on the controller
+  # Inspection failures prohibit the entire mutation block, including mkdir.
+  when:
+    - not ansible_check_mode
+    - (syslog_weekly_digest_storage_error | length) == 0
+  tags: [destructive]
+  delegate_to: localhost
+  run_once: true
+  become: false
+  block:
+    - name: Ensure digest report directory exists
+      ansible.builtin.file:
+        path: "{{ syslog_weekly_digest_reports_dir }}"
+        state: directory
+        mode: '0755'
+
+    # copy treats an existing dest directory as a container, which would make
+    # the path in Slack differ from the file it actually wrote. Reject that
+    # case, and symlinks, before writing either artifact.
+    - name: Inspect exact report destinations
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        follow: false
+      loop:
+        - "{{ syslog_weekly_digest_report.txt_path }}"
+        - "{{ syslog_weekly_digest_report.json_path }}"
+      register: syslog_weekly_digest_destinations
+
+    - name: Require absent or regular report destinations
+      ansible.builtin.assert:
+        that:
+          - not item.stat.exists or (item.stat.isreg | default(false) and not item.stat.islnk | default(false))
+        fail_msg: "report destination must be absent or a regular file: {{ item.item }}"
+      loop: "{{ syslog_weekly_digest_destinations.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Write only the masked final text and structured JSON
+      ansible.builtin.copy:
+        dest: "{{ item.path }}"
+        content: "{{ item.content }}"
+        mode: '0644'
+      loop:
+        - path: "{{ syslog_weekly_digest_report.txt_path }}"
+          content: "{{ syslog_weekly_digest_report.text }}"
+        - path: "{{ syslog_weekly_digest_report.json_path }}"
+          content: "{{ syslog_weekly_digest_report.json }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Delete only expired regular reports selected by filename timestamp
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: "{{ syslog_weekly_digest_expired }}"
+  rescue:
+    - name: Remember storage failure and continue to Slack
+      ansible.builtin.set_fact:
+        syslog_weekly_digest_storage_error: "{{ ansible_failed_result.msg | default('report storage failed') }}"
+
+- name: Render masked pattern summary after storage outcome is known
+  ansible.builtin.set_fact:
+    syslog_weekly_digest_rendered: >-
+      {{ syslog_weekly_digest_data | syslog_weekly_digest_render_result(
+           syslog_weekly_digest_report, syslog_weekly_digest_error_char_budget,
+           syslog_weekly_digest_storage_error, lookup('pipe', 'hostname -s') | trim) }}
+  no_log: true
+
+- name: Consume the masked final message, including minimal failure notices
+  ansible.builtin.set_fact:
+    syslog_weekly_digest_message: "{{ syslog_weekly_digest_rendered.text }}"
 
 - name: "Send syslog weekly digest to Slack #syslog (AC1/AC5: 常に送る、無通知にしない)"
   ansible.builtin.include_tasks: "{{ playbook_dir }}/../roles/common_slack/tasks/notify.yml"
   vars:
     slack_channel: "syslog"
-    slack_status: "{{ 'info' if (syslog_weekly_digest_data.ok | default(false)) else 'error' }}"
+    _swd_all_ok: >-
+      {{ (syslog_weekly_digest_data.ok | default(false))
+         and not syslog_weekly_digest_storage_error
+         and not syslog_weekly_digest_rendered.error }}
+    slack_status: "{{ 'info' if _swd_all_ok | bool else 'error' }}"
     slack_title: >-
-      [Syslog Weekly Digest] {{ 'OK' if (syslog_weekly_digest_data.ok | default(false)) else 'COLLECTION FAILED' }}
+      [Syslog Weekly Digest] {{ 'OK' if _swd_all_ok | bool else 'FAILED' }}
       ({{ syslog_weekly_digest_data.window.since }} 〜 {{ syslog_weekly_digest_data.window.until }})
     slack_message: "{{ syslog_weekly_digest_message }}"
 
@@ -92,3 +211,13 @@
       error_entries.ok={{ syslog_weekly_digest_data.error_entries.ok | default(false) }}。
       詳細はSlackへ送った本文の[取得失敗]箇所を参照。
   when: not (syslog_weekly_digest_data.ok | default(false))
+
+- name: Fail after notification if controller report storage failed
+  ansible.builtin.fail:
+    msg: "syslog_weekly_digest: [保存失敗] 詳細は通知本文を参照。"
+  when: (syslog_weekly_digest_storage_error | length) > 0
+
+- name: Fail after notification if the digest body could not be rendered
+  ansible.builtin.fail:
+    msg: "syslog_weekly_digest: [整形失敗] 本文を組めなかった。最小本文で通知済み。"
+  when: (syslog_weekly_digest_rendered.error | length) > 0

@@ -373,20 +373,10 @@ semaphore_templates_catalog:
       - { name: rollback, title: rollback, required: true, description: "明示ロールバック", default_value: "true" }
       - { name: rollback_to, title: rollback_to, description: "復帰する旧版。空なら最新backup" }
 
-  # syslog_weekly_digest案件(requirement:
-  # docs/ai/reviews/syslog_weekly_digest/2026-09-01_001_requirement.md)。
-  # monnieのLoki(直近7日)への読み取りのみでjob×host×levelの週次集計と
-  # level=error全文を取得し、毎回必ずSlack #syslog へ送る(tester-gate:
-  # role-guarded — 副作用はSlack通知のみで、common_slackの抑止guard
-  # 〔TS-031〕で止まる。2026-09-04訂正: 起案時はsafe-readonlyとしていたが
-  # 「常時送信」は「完全read-only」ではなく誤りだった、独立レビューが検出。
-  # ここでのclass: SAFEはSemaphore template UI上の分類でtester-gateとは
-  # 別軸、一致検査はしない)。他のSAFE収集系(monitoring_healthcheck等)と
-  # 同じ理由でclass: SAFE、引数・survey_varsとも無し。**requirement §4は
-  # このカタログへのエントリ追加を明示していないが、下の
-  # semaphore_schedules_catalogの`template:`が名前解決する先(R2の命名規則
-  # で"SAFE: Syslog weekly digest"になる)がここに無いとscheduleが宙に浮く
-  # ため、Implementer判断で追加した(実装記録に判断理由を記載)。**
+  # syslog_weekly_digest: Slack #syslogへパターン集計、controllerへ全文保存。
+  # tester-gateはplaybooks/syslog_weekly_digest.ymlのヘッダを参照。
+  # --checkでは収集を実行し、保存・期限切れ削除・Slack送信を抑止する。
+  # controllerへのレポート保存は他の収集系と同様、class: SAFEのまま。
   - playbook: playbooks/syslog_weekly_digest.yml
     class: SAFE
 

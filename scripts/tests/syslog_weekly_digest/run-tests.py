@@ -8,8 +8,10 @@ pytest/bats). Discovers every `test_*.py` in this directory and runs it.
 Usage:
     python3 scripts/tests/syslog_weekly_digest/run-tests.py [-v]
 
-test_filters.py touches no real host and no network. test_collector.py
-binds a throwaway HTTP server to 127.0.0.1:3100 and runs the real
+test_filters.py and test_role.LocalRoleTests touch no real host or network.
+The latter runs actual Ansible tasks on a local decoy and scratch report paths.
+test_collector.py and test_role.RealPlaybookTests
+bind a throwaway HTTP server to 127.0.0.1:3100 and run the real
 collector script as a subprocess against it (skips itself if port 3100 is
 already in use on the machine running the test). Neither touches any real
 Ansible inventory host.

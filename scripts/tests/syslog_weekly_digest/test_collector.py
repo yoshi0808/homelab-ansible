@@ -7,7 +7,7 @@ Runs the collector as the real subprocess Ansible would invoke (via
 repo's IPv4 pre-commit check, and the collector itself hardcodes
 "http://localhost:3100" so the test cannot point it elsewhere). No real
 host, no real Loki, no ansible-playbook invocation here (that is covered
-separately by run-role-smoke.sh).
+separately by test_role.py).
 
 Skips (does not fail) if port 3100 is already bound by something else on
 the machine running the test, rather than stealing it or silently testing
@@ -233,6 +233,7 @@ class CollectorSuccessTests(_CollectorTestBase):
         data = self._run_with_scenario(self._default_scenario())
 
         self.assertTrue(data["ok"])
+        self.assertEqual(data["max_line_length"], _load_collector_module().MAX_LINE_LENGTH)
         self.assertEqual(data["window"]["days"], 7)
         self.assertIn("since", data["window"])
         self.assertIn("until", data["window"])
@@ -800,7 +801,8 @@ class CollectorAndFilterIntegrationTests(_CollectorTestBase):
 
         if _FILTER_PLUGINS_DIR not in sys.path:
             sys.path.insert(0, _FILTER_PLUGINS_DIR)
-        from syslog_weekly_digest import syslog_weekly_digest_render_message
+        from syslog_weekly_digest import syslog_weekly_digest_render_message, syslog_weekly_digest_report
+        from fixtures import RETENTION
 
         # A generous char_budget isolates the collector-side MAX_SERIES cap
         # as the only truncation cause (at the production budget of 6000,
@@ -809,9 +811,9 @@ class CollectorAndFilterIntegrationTests(_CollectorTestBase):
         # test_filters.py's own budget tests). What this test exists to
         # prove is narrower and more important: the NUMBER in the note
         # traces back to the collector's real MAX_SERIES end to end.
-        msg = syslog_weekly_digest_render_message(data, char_budget=50000)
-        self.assertIn("collectorの件数上限{}件".format(MAX_SERIES), msg)
-        self.assertIn("{}件中{}件".format(MAX_SERIES + 7, MAX_SERIES), msg)
+        msg = syslog_weekly_digest_render_message(data, syslog_weekly_digest_report(data, '/scratch', RETENTION), char_budget=50000)
+        self.assertIn("collectorの上限{}件".format(MAX_SERIES), msg)
+        self.assertIn("全{}系列のうち{}系列".format(MAX_SERIES + 7, MAX_SERIES), msg)
 
 
 if __name__ == "__main__":

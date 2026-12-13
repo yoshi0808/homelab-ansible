@@ -507,6 +507,7 @@ def main():
     error_entries_result = error_entries_result or {}
 
     output = {
+        "max_line_length": MAX_LINE_LENGTH,
         "collected_at": end.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "window": {
             "since": start.strftime("%Y-%m-%dT%H:%M:%S%z"),
