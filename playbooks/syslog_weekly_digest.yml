@@ -1,7 +1,7 @@
 ---
 # tester-gate: role-guarded — 本playbookは毎回必ずSlackへ送るのが目的であり、TS-005の「副作用がSlack通知のみで、common_slackの抑止guard(TS-031)で止まる」にそのまま該当する(2026-09-04訂正。起案時の safe-readonly は「常時送信」を「完全read-only」と取り違えた誤り。独立レビューが検出、requirement §5訂正済み)
 #
-# syslog_weekly_digest: monnieのLoki(直近7日)の要約を週次でSlack #info へ
+# syslog_weekly_digest: monnieのLoki(直近7日)の要約を週次でSlack #syslog へ
 # 送る。requirement:
 # docs/ai/reviews/syslog_weekly_digest/2026-09-01_001_requirement.md
 #

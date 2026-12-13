@@ -105,7 +105,7 @@ error行の全文はLokiに保存された生のログ本文であり、送信�
 journal行)。job/hostラベルもIP形式でありうる(実測: network-devicesの
 AP/スイッチはIPアドレスをhostラベルに使うことがある)。このrepoの
 `feedback_no_ip_in_repo.md` はpublic GitHub repo自体にIPを書かないという
-制約で、Slack #info チャンネルへの送信は直接には対象外だが、(1) Slackの
+制約で、Slack #syslog チャンネルへの送信は直接には対象外だが、(1) Slackの
 内容は後からexport・screenshot・転記されうる、(2) このrepo全体がIPリテ
 ラルを一切書かない運用を徹底しており、通知本文だけ例外にすると一貫性が
 崩れる、という2点から、**送信前に一律で伏せる**方針を採る。正規表現
@@ -117,7 +117,7 @@ AP/スイッチはIPアドレスをhostラベルに使うことがある)。こ�
 秘密値一般(IPv4以外のcredential/token)について: **requirement §5が
 「秘匿の保証は機械的に検出できるIPv4リテラルに限る」と明示的に定めており、
 この関数のIPv4一律マスクはその契約をそのまま満たす。** IPv4以外の
-credential/tokenがerror本文に混じって#infoへ出る可能性は、実装で埋める
+credential/tokenがerror本文に混じって#syslogへ出る可能性は、実装で埋める
 べき欠落ではなく、**requirement §5がYoshinobuの判断で受容すると明記した
 残存リスクである**(§5「採らなかった案」参照。EXEC-030の安全境界緩和は
 Coordinatorが受容できる範囲を超えるため、実装側でこれ以上の検出を追加

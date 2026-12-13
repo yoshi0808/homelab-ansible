@@ -5,7 +5,7 @@
     slack_channel: >-
       {{ 'alerts' if prometheus_update_check_status in
          ['collection_failed', 'track_not_found', 'track_installed_mismatch',
-          'upgrade_failed', 'rollback_failed', 'lock_release_failed'] else 'info' }}
+          'upgrade_failed', 'rollback_failed', 'lock_release_failed'] else 'patches' }}
     slack_status: >-
       {{ 'error' if prometheus_update_check_status in
          ['collection_failed', 'track_not_found', 'track_installed_mismatch',

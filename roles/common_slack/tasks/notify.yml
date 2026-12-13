@@ -1,6 +1,6 @@
 ---
 # Incoming vars (required):
-#   slack_channel: info / alerts / patches
+#   slack_channel: info / alerts / patches / syslog
 #   slack_status:  ok / warning / critical / error / info
 #   slack_title:   Notification title
 #   slack_message: Notification body
@@ -104,7 +104,8 @@
       ansible.builtin.set_fact:
         _slack_webhook: >-
           {{ {'info': slack_webhook_info, 'alerts': slack_webhook_alerts,
-              'patches': slack_webhook_patches}.get(slack_channel, slack_webhook_alerts) }}
+              'patches': slack_webhook_patches,
+              'syslog': slack_webhook_syslog}.get(slack_channel, slack_webhook_alerts) }}
       delegate_to: localhost
       become: false
       no_log: true

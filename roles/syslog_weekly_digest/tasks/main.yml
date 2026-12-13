@@ -1,5 +1,5 @@
 ---
-# syslog_weekly_digest: monnieのLoki(直近7日)の要約を週次でSlack #info へ
+# syslog_weekly_digest: monnieのLoki(直近7日)の要約を週次でSlack #syslog へ
 # 送る role。requirement:
 # docs/ai/reviews/syslog_weekly_digest/2026-09-01_001_requirement.md
 # 設計判断の正本は同ファイル §6(Coordinator確定、2026-09-03/09-04訂正)。
@@ -73,10 +73,10 @@
       {{ syslog_weekly_digest_data
          | syslog_weekly_digest_render_message(syslog_weekly_digest_error_char_budget) }}
 
-- name: "Send syslog weekly digest to Slack #info (AC1/AC5: 常に送る、無通知にしない)"
+- name: "Send syslog weekly digest to Slack #syslog (AC1/AC5: 常に送る、無通知にしない)"
   ansible.builtin.include_tasks: "{{ playbook_dir }}/../roles/common_slack/tasks/notify.yml"
   vars:
-    slack_channel: "info"
+    slack_channel: "syslog"
     slack_status: "{{ 'info' if (syslog_weekly_digest_data.ok | default(false)) else 'error' }}"
     slack_title: >-
       [Syslog Weekly Digest] {{ 'OK' if (syslog_weekly_digest_data.ok | default(false)) else 'COLLECTION FAILED' }}

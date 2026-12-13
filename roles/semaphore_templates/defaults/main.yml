@@ -376,7 +376,7 @@ semaphore_templates_catalog:
   # syslog_weekly_digest案件(requirement:
   # docs/ai/reviews/syslog_weekly_digest/2026-09-01_001_requirement.md)。
   # monnieのLoki(直近7日)への読み取りのみでjob×host×levelの週次集計と
-  # level=error全文を取得し、毎回必ずSlack #info へ送る(tester-gate:
+  # level=error全文を取得し、毎回必ずSlack #syslog へ送る(tester-gate:
   # role-guarded — 副作用はSlack通知のみで、common_slackの抑止guard
   # 〔TS-031〕で止まる。2026-09-04訂正: 起案時はsafe-readonlyとしていたが
   # 「常時送信」は「完全read-only」ではなく誤りだった、独立レビューが検出。

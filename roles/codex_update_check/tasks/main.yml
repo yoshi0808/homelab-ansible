@@ -265,7 +265,7 @@
     - name: Send Slack notification (update performed and/or failures)
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../roles/common_slack/tasks/notify.yml"
       vars:
-        slack_channel: "{{ 'alerts' if codex_update_check_all_failed_hosts | length > 0 else 'info' }}"
+        slack_channel: "{{ 'alerts' if codex_update_check_all_failed_hosts | length > 0 else 'patches' }}"
         slack_status: "{{ 'error' if codex_update_check_all_failed_hosts | length > 0 else 'info' }}"
         slack_title: >-
           [codex_update_check] {{ 'ERROR' if codex_update_check_all_failed_hosts | length > 0 else 'Codex CLI / npm updated' }}

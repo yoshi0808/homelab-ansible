@@ -46,7 +46,7 @@ playbook の入口を置く。処理本体は原則として `roles/` に実装�
 | [`semaphore_update_check.yml`](semaphore_update_check.yml) | `ansy` / `quory` | Semaphoreの新版検知(通知のみ。適用は手動手順) | `role-guarded` | `semaphore_update_check` |
 | [`semaphore_upgrade.yml`](semaphore_upgrade.yml) | `ansy` / `quory`（`-l`で1台を必須、`serial: 1`） | Semaphoreの版上げ・明示rollback。Semaphore UIのDry Run / CLIの`--check`は実データのread-only診断と予定動作の表示を行う。通常実行の再起動後は切り離したtransient unitが検証・自動rollback・通知する | `check-mode-native` | `semaphore_upgrade` |
 | [`rsyslog_forward_to_monnie.yml`](rsyslog_forward_to_monnie.yml) | `ansy:quory:authy` | Ubuntu系ノードのjournald/syslogをmonnieへ転送 | `check-mode-native` | `rsyslog_forward_to_monnie` |
-| [`syslog_weekly_digest.yml`](syslog_weekly_digest.yml) | `monitoring_servers` | monnieのLoki(直近7日)のjob×host×level集計とlevel=error全文をSlack #info へ週次送信(検知は実装しない) | `role-guarded` | `syslog_weekly_digest` |
+| [`syslog_weekly_digest.yml`](syslog_weekly_digest.yml) | `monitoring_servers` | monnieのLoki(直近7日)のjob×host×level集計とlevel=error全文をSlack #syslog へ週次送信(検知は実装しない) | `role-guarded` | `syslog_weekly_digest` |
 
 Semaphoreのロールバックは復旧をdpkgの状態に依存させないため、バイナリを直接
 書き戻す。したがってロールバック直後の`dpkg -V semaphore`によるchecksum不一致は

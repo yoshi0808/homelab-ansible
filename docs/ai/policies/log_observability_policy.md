@@ -17,7 +17,7 @@ homelabの観測は次の2系統からなる。**本Policyは、両系統の収�
 | 系統 | 収集 | 保存 | 検知の現状 |
 |---|---|---|---|
 | metrics | unpollerがネットワーク機器から収集 | Prometheus | **運用中**。Grafanaのalert ruleがport dropとerrorを検知して通知する。**定義はrepoのprovisioning YAMLが正本**(LOG-078〜LOG-084) |
-| syslog | rsyslogとGrafana Alloy | Loki | **検知は未実装**。事後参照に加え、週次ダイジェストが直近7日の要約をSlack `#info` へ送る(`playbooks/syslog_weekly_digest.yml`。閾値を持たず、`level`を発火条件にしないため検知ではない) |
+| syslog | rsyslogとGrafana Alloy | Loki | **検知は未実装**。事後参照に加え、週次ダイジェストが直近7日の要約をSlack `#syslog` へ送る(`playbooks/syslog_weekly_digest.yml`。閾値を持たず、`level`を発火条件にしないため検知ではない) |
 
 <!-- LOG-064 -->
 系統の使い分けは設計思想ではなく**パッケージの制約**による。unpollerがPrometheus形式で公開するためmetricsはPrometheusを使い、syslogを送る対象はLokiで受ける。同一機器が両系統に現れることは重複ではない。
@@ -354,6 +354,7 @@ log-based Slack alertはlabels / alert rulesをcollection plane上へ載せるPh
 | 版 | 日付 | 変更 |
 |---|---|---|
 | **v4.1** | **2026-08-02** | 本文に埋め込まれていた改訂注記・実測日付・判断の引用(Yoshinobu判断の逐語引用)・時点履歴の個別条項を除去し、規則本文とLOG番号だけを残す整理を行った(`docs/ai/reviews/norm_docs_rationale_removal_round3/`)。LOG-073の退番記録(本文にあった「退番(2026-07-30、v4.0)。再利用しない。」段落)を本節へ移し確定。**退番: LOG-073(再利用しない)**。内容は上記v4.0行のとおり。「時点履歴を現行契約に昇格させない」節のLOG-045 / LOG-046(Phase 2の時点別状態を個別に名指しする条項)をLOG-044の一般規則(「特定時点のPhase完了状態や実装状況は時点履歴として保持し、現行のnotification contractや許可条件として固定しない」)へ統合。**退番: LOG-045 / LOG-046(再利用しない)**。LOG-061は`../reviews/policy_standardization/2026-07-25_021_investigation_remaining_policies_rewrite.md`への保存先指定を含むため本文にそのまま残した。既存の許可・禁止・停止条件の内容、他のLOG番号は変更していない |
+| v4.2 | 2026-12-13 | 週次ダイジェストの送信先をSlack `#info` から `#syslog` へ変更したことを§1の表(LOG-063)へ反映。LOG番号の新設・退番はない |
 | v1.0 | 2026-07-16 | PromtailからAlloyへのPhase 1移行を契機にPolicyを新設 |
 | v2.0 | 2026-07-17 | remote syslog funnelと4-value severity contractを追加 |
 | v2.1 | 2026-07-18 | Ubuntu sources、self-noise suppression、message-only body、dashboard defaultsを更新 |
