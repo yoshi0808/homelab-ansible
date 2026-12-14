@@ -32,6 +32,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest.mock import patch
 import urllib.parse
 
 _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -44,9 +45,6 @@ _FILTER_PLUGINS_DIR = os.path.join(
 )
 HOST = "127.0.0.1"
 PORT = 3100
-# Mirrors the collector's own ERROR_QUERY_LIMIT (2026-09-04是正で300へ
-# 変更、helperのQUERY_LIMITと同値)。
-ERROR_QUERY_LIMIT = 300
 
 
 def _load_collector_module():
@@ -67,6 +65,7 @@ def _load_collector_module():
 
 
 MAX_SERIES = _load_collector_module().MAX_SERIES
+ERROR_QUERY_LIMIT = _load_collector_module().ERROR_QUERY_LIMIT
 
 
 def _recent_ts_ns(seconds_ago=3600):
@@ -113,6 +112,7 @@ class _ScenarioHandler(http.server.BaseHTTPRequestHandler):
         scenario = SCENARIO
         parsed = urllib.parse.urlsplit(self.path)
         query_params = urllib.parse.parse_qs(parsed.query)
+        scenario.setdefault("requests", []).append((parsed.path, query_params))
         logql = query_params.get("query", [""])[0]
 
         if parsed.path == "/loki/api/v1/query_range":
@@ -181,7 +181,7 @@ def _query_range_response(lines):
         key = (job, host)
         by_stream.setdefault(key, []).append([str(ts_ns), text])
     result = [
-        {"stream": {"job": job, "host": host}, "values": values}
+        {"stream": {"job": job, "host": host, "filename": "/var/log/remote.log"}, "values": values}
         for (job, host), values in by_stream.items()
     ]
     return _query_range_envelope(result)
@@ -323,7 +323,7 @@ class CollectorSuccessTests(_CollectorTestBase):
 
     def test_error_entries_at_query_limit_sets_hit_query_limit(self):
         lines = [
-            (_recent_ts_ns(3600) + i, "pve-nodes", "pve2", "line {}".format(i))
+            (_recent_ts_ns(3600 + i), "pve-nodes", "pve2", "line {}".format(i))
             for i in range(ERROR_QUERY_LIMIT)
         ]
         scenario = {
@@ -332,9 +332,79 @@ class CollectorSuccessTests(_CollectorTestBase):
             "query_range_response": _query_range_response(lines),
         }
         data = self._run_with_scenario(scenario)
+        requests = [params for path, params in scenario['requests'] if path.endswith('/query_range')]
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(requests[0]['limit'], ['1000'])
+        self.assertEqual(requests[0]['direction'], ['backward'])
         self.assertTrue(data["error_entries"]["ok"])
         self.assertTrue(data["error_entries"]["hit_query_limit"])
         self.assertEqual(len(data["error_entries"]["entries"]), ERROR_QUERY_LIMIT)
+        entries = data['error_entries']['entries']
+        self.assertEqual([item['ts'] for item in entries], sorted(item['ts'] for item in entries))
+        self.assertEqual([item['line'] for item in entries],
+                         ['line {}'.format(i) for i in reversed(range(ERROR_QUERY_LIMIT))])
+
+
+class CollectorEntryTests(unittest.TestCase):
+    """Exercise query/entry contracts without needing an HTTP server."""
+
+    def test_backward_limit_and_ascending_entries_at_exact_limit(self):
+        module = _load_collector_module()
+        end = module.datetime.now(module.JST)
+        start = end - module.timedelta(days=module.WINDOW_DAYS)
+        newest = int(end.timestamp() * 1e9)
+        response = _query_range_envelope([dict(
+            stream=dict(job='ubuntu-nodes', host='monnie'),
+            values=[[str(newest - i * 10**9), f'line {i}'] for i in range(1000)])])
+        with patch.object(module, 'loki_get', return_value=(response, None)) as get:
+            result, error = module.collect_error_entries(start, end)
+        self.assertIsNone(error)
+        path, params = get.call_args.args
+        self.assertEqual(path, '/loki/api/v1/query_range')
+        self.assertEqual(params['limit'], '1000')
+        self.assertEqual(params['direction'], 'backward')
+        self.assertIs(result['hit_query_limit'], True)
+        entries = result['entries']
+        self.assertEqual(len(entries), 1000)
+        self.assertEqual([item['ts'] for item in entries], sorted(item['ts'] for item in entries))
+        self.assertEqual([item['line'] for item in entries],
+                         [f'line {i}' for i in reversed(range(1000))])
+
+    def collect(self, labels):
+        module = _load_collector_module()
+        end = module.datetime.now(module.JST)
+        start = end - module.timedelta(days=module.WINDOW_DAYS)
+        response = _query_range_envelope([
+            dict(stream=dict(job='ubuntu-nodes', host='monnie', **label),
+                 values=[[str(int(end.timestamp() * 1e9) - (i + 1) * 10**9), f'line {i}']])
+            for i, label in enumerate(labels)])
+        with patch.object(module, 'loki_get', return_value=(response, None)):
+            result, error = module.collect_error_entries(start, end)
+        self.assertIsNone(error)
+        return result['entries']
+
+    def test_unit_and_journal_survive_multi_stream_sorting(self):
+        entries = self.collect([
+            dict(unit='snap.canonical-livepatch.canonical-livepatchd.service'),
+            dict(unit='worker.service', filename='/var/log/remote.log'), {}])
+        self.assertEqual([(e['line'], e['unit'], e['journal']) for e in entries], [
+            ('line 2', '', True), ('line 1', 'worker.service', False),
+            ('line 0', 'snap.canonical-livepatch.canonical-livepatchd.service', True)])
+        self.assertEqual([e['ts'] for e in entries], sorted(e['ts'] for e in entries))
+
+    def test_non_string_unit_is_empty_string(self):
+        for unit in (None, False, 123, [], {}, ''):
+            with self.subTest(unit=unit):
+                item = self.collect([dict(unit=unit)])[0]
+                self.assertEqual(item['unit'], '')
+                self.assertIsInstance(item['unit'], str)
+                self.assertIs(item['journal'], True)
+
+    def test_journal_depends_on_filename_key_presence(self):
+        for filename in ('/var/log/remote.log', '', None, False, 123, []):
+            with self.subTest(filename=filename):
+                item = self.collect([dict(filename=filename)])[0]
+                self.assertIs(item['journal'], False)
 
 
 class CollectorConnectionFailureTests(_CollectorTestBase):
@@ -557,7 +627,7 @@ class CollectorEnvelopeValidationTests(_CollectorTestBase):
 
     def test_total_greater_than_entries_without_hit_query_limit_is_inconsistent(self):
         # 2026-09-04是正5回目、Coordinatorの再現そのもの: total=5・
-        # entries=1・hit_query_limit=false。ERROR_QUERY_LIMIT(300)には
+        # entries=1・hit_query_limit=false。ERROR_QUERY_LIMITには
         # 遠く及ばずhit_query_limitが立たないため、4件の欠落を説明する
         # 観測可能な理由が無い。4回目是正時点ではこれを正常としていたが、
         # 5回目是正で不整合としてfail-closedにするよう訂正した。
@@ -579,7 +649,7 @@ class CollectorEnvelopeValidationTests(_CollectorTestBase):
         # (entriesがERROR_QUERY_LIMITで頭打ちになった場合)だけは観測
         # できる正当な理由があるため通す。
         broken = self._good_scenario()
-        broken["error_total_response"] = _error_total_response(350)
+        broken["error_total_response"] = _error_total_response(ERROR_QUERY_LIMIT + 50)
         lines = [
             (_recent_ts_ns(3600) + i, "pve-nodes", "pve2", "line {}".format(i))
             for i in range(ERROR_QUERY_LIMIT)
@@ -590,7 +660,7 @@ class CollectorEnvelopeValidationTests(_CollectorTestBase):
         self.assertTrue(data["error_total"]["ok"])
         self.assertTrue(data["error_entries"]["ok"])
         self.assertTrue(data["error_entries"]["hit_query_limit"])
-        self.assertEqual(data["error_total"]["count"], 350)
+        self.assertEqual(data["error_total"]["count"], ERROR_QUERY_LIMIT + 50)
         self.assertEqual(len(data["error_entries"]["entries"]), ERROR_QUERY_LIMIT)
 
     def test_total_equal_to_entries_count_remains_ok(self):

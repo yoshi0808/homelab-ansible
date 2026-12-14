@@ -6,7 +6,7 @@ import re
 import unittest
 
 import _path_setup  # noqa: F401
-from fixtures import BUDGET, MAX_LINE_LENGTH, RETENTION, cef, data, entry, sample89
+from fixtures import BUDGET, ERROR_QUERY_LIMIT, MAX_LINE_LENGTH, RETENTION, cef, data, entry, first_run_sample, sample89
 from syslog_weekly_digest import (
     syslog_weekly_digest_expired as expired,
     syslog_weekly_digest_normalize as normalize,
@@ -62,6 +62,47 @@ class NormalizationTests(unittest.TestCase):
         value = data([entry(line.format(1074), h) for h in ('ansy', 'monnie')])
         self.assertEqual(len(patterns(value)), 2)
 
+    def test_urls_normalized_before_other_variable_parts_and_grouped(self):
+        lines = ['livepatch: failed https://updates.example.invalid/a?time=2026-12-01T01:02:03Z',
+                 'livepatch: failed http://mirror.example.invalid:8080/b?id=123456',
+                 'livepatch: failed "https://updates.example.invalid/c"']
+        self.assert_group(lines[:2], 'livepatch')
+        for line in lines[:2]:
+            self.assertEqual(normalize(line), ('livepatch', 'failed <url>'))
+        self.assertEqual(normalize(lines[2]), ('livepatch', 'failed "<url>"'))
+        self.assertEqual(normalize('agent: https://a.invalid http://b.invalid'),
+                         ('agent', '<url> <url>'))
+
+    def test_journal_program_from_unit_and_whole_line_as_body(self):
+        unit = 'snap.canonical-livepatch.canonical-livepatchd.service'
+        self.assertEqual(normalize('daemon shutting down', unit, True),
+                         ('canonical-livepatch.canonical-livepatchd', 'daemon shutting down'))
+        for line, expected in [('agent: failed', 'agent: failed'),
+                               ('CEF:0|v|p|1|2|name|7|failure', 'CEF:<port>|v|p|1|2|name|7|failure'),
+                               ('2026-12-01T01:02:03Z agent: failed', '<time> agent: failed')]:
+            with self.subTest(line=line):
+                self.assertEqual(normalize(line, 'worker.service', True), ('worker', expected))
+        self.assertEqual(normalize('failed', 'worker.timer', True), ('worker.timer', 'failed'))
+        self.assertEqual(normalize('failed', 'my.snap.worker.service', True), ('my.snap.worker', 'failed'))
+        self.assertEqual(normalize('failed', 'snap.worker.service.extra', True), ('worker.service.extra', 'failed'))
+
+    def test_journal_without_unit_uses_kernel_and_preserves_tag_in_body(self):
+        self.assertEqual(normalize('shpchp: controller unavailable', journal=True),
+                         ('kernel', 'shpchp: controller unavailable'))
+        groups = patterns(data([dict(entry('shpchp: failed'), journal=True)]))
+        self.assertEqual(groups[0]['program'], 'kernel')
+        self.assertEqual(groups[0]['message'], 'shpchp: failed')
+
+    def test_colonless_kernel_tag_and_legacy_entries(self):
+        self.assert_group(['kernel shpchp controller unavailable',
+                           'kernel: shpchp controller unavailable'], 'kernel')
+        self.assertEqual(normalize('kernel shpchp controller unavailable'),
+                         ('kernel', 'shpchp controller unavailable'))
+        self.assertEqual(normalize('kernels shpchp controller unavailable')[0], '-')
+        value = data([dict(entry('agent[123] failed'), unit='wrong.service'),
+                      dict(entry('agent[456] failed'), unit='wrong.service', journal=False)])
+        self.assertEqual(patterns(value), [dict(host='quory', program='agent', message='failed', count=2)])
+
     def test_sshd_bind_ipv4_ipv6_mask_and_port_group(self):
         ip = '.'.join(['198', '51', '100', '7'])
         ipv6 = ':'.join(['2001', 'db8', '', '1234'])
@@ -108,6 +149,15 @@ class RenderingTests(unittest.TestCase):
         rest = re.search(r'残り (\d+) パターン\((\d+) 件\)', body)
         self.assertEqual(sum(counts) + (int(rest[2]) if rest else 0), len(value['error_entries']['entries']))
         self.assertEqual(len(counts) + (int(rest[1]) if rest else 0), len(patterns(value)))
+        # Only displayed pattern rows belong inside the code block.
+        if counts:
+            self.assertEqual(body.count('```'), 2)
+            before, fenced, after = body.split('```')
+            self.assertFalse(re.search(r'^ +\d+  ', before + after, re.M))
+            self.assertEqual(len(re.findall(r'^ +\d+  ', fenced, re.M)), len(counts))
+            self.assertNotIn('残り ', fenced)
+        else:
+            self.assertNotIn('```', body)
         return msg
 
     def test_89_rows_14_patterns_no_full_error_lines_and_compact_table(self):
@@ -153,6 +203,38 @@ class RenderingTests(unittest.TestCase):
         self.assertIn('総数 0 行', msg)
         self.assertIn('0件', msg)
         self.assertIn('/scratch/syslog-weekly-digest/20261207_090011+0900.txt', msg)
+        self.assertNotIn('```', msg)
+
+    def test_code_fences_budgeted_at_boundary_and_omission_outside(self):
+        value = data([entry('agent: '+chr(0x4e00+i)+'x'*90) for i in range(4)])
+        full = message(value)
+        self.assertEqual(full.count('\n```\n'), 2)
+        for budget in range(len(full) - 40, len(full) + 2):
+            with self.subTest(budget=budget):
+                self.assert_conservation(value, budget)
+        partial = self.assert_conservation(value, len(full) - 1)
+        self.assertIn('残り ', partial.split('```')[-1])
+        omitted = self.assert_conservation(value, 400)
+        self.assertIn('残り 4 パターン(4 件)', omitted)
+        self.assertNotIn('```', omitted)
+
+    def test_first_run_sample_url_journal_kernel_and_raw_file_lines(self):
+        value = first_run_sample()
+        msg = self.assert_conservation(value)
+        self.assertIn(' 2  ansy  canonical-livepatch.canonical-livepatchd  failed to refresh <url>', msg)
+        self.assertIn('monnie  canonical-livepatch.canonical-livepatchd  daemon shutting down', msg)
+        self.assertIn('ansy  kernel  shpchp controller unavailable', msg)
+        self.assertIn('monnie  kernel  shpchp: controller unavailable', msg)
+        self.assertNotIn('https://', msg)
+        self.assertNotIn('http://', msg)
+        artifact = report(value, '/scratch', RETENTION)
+        document = json.loads(artifact['json'])
+        for item in value['error_entries']['entries']:
+            self.assertIn(item['line'], artifact['text'])
+            self.assertTrue(any(item['line'] in line for line in document['lines']))
+        self.assertEqual(document['patterns'], patterns(value))
+        self.assertEqual(document['text'], artifact['text'])
+        self.assertNotIn('```', artifact['text'])
 
     def test_table_all_rows_reserved_before_patterns_but_displayed_after(self):
         value = data([entry('agent: '+chr(0x4e00+i)+'x'*200) for i in range(100)])
@@ -236,13 +318,14 @@ class RenderingTests(unittest.TestCase):
         self.assertIs(document['hit_query_limit'], False)
 
     def test_actual_query_limit_and_missing_count_in_slack_and_file(self):
-        value = data([entry('agent: failure') for _ in range(300)])
-        value['error_total']['count'] = 389
+        value = data([entry('agent: failure') for _ in range(ERROR_QUERY_LIMIT)])
+        value['error_total']['count'] = ERROR_QUERY_LIMIT + 89
         value['error_entries']['hit_query_limit'] = True
         for text in (message(value), report(value, '/scratch', RETENTION)['text']):
-            self.assertIn('古い側から300件', text)
+            self.assertIn(f'新しい側から{ERROR_QUERY_LIMIT}件', text)
+            self.assertNotIn('古い側から', text)
             self.assertIn('残り89件は未取得', text)
-            self.assertIn('その300件だけが対象', text)
+            self.assertIn(f'その{ERROR_QUERY_LIMIT}件だけが対象', text)
         value['error_entries']['query_limit'] = 123
         self.assertIn('取得上限123件', message(value))
 

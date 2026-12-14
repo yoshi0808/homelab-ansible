@@ -12,6 +12,7 @@ _SPEC = importlib.util.spec_from_file_location(
 _COLLECTOR = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(_COLLECTOR)
 MAX_LINE_LENGTH = _COLLECTOR.MAX_LINE_LENGTH
+ERROR_QUERY_LIMIT = _COLLECTOR.ERROR_QUERY_LIMIT
 
 
 def entry(line, host='quory', job='ubuntu-nodes', ts='2026-12-01T21:07:04+09:00'):
@@ -26,7 +27,7 @@ def data(entries=None):
         'ok': True,
         'series': dict(ok=True, error=None, rows=[], total_count=0, truncated=False, limit=500),
         'error_total': dict(ok=True, error=None, count=len(entries)),
-        'error_entries': dict(ok=True, error=None, entries=entries, hit_query_limit=False, query_limit=300),
+        'error_entries': dict(ok=True, error=None, entries=entries, hit_query_limit=False, query_limit=ERROR_QUERY_LIMIT),
     }
 
 
@@ -63,3 +64,20 @@ def sample89():
     ]
     result['series']['total_count'] = len(result['series']['rows'])
     return result
+
+
+def first_run_sample():
+    """Dummy URL, journal and colonless kernel messages for requirement _010."""
+    livepatch = 'snap.canonical-livepatch.canonical-livepatchd.service'
+    entries = [entry(f'canonical-livepatch.canonical-livepatchd[{pid}] failed to refresh {url}', 'ansy')
+               for pid, url in ((1074, 'https://updates.example.invalid/a?attempt=123456'),
+                                (2156, 'http://mirror.example.invalid/b?attempt=234567'))]
+    entries += [dict(entry('daemon shutting down', 'monnie'), unit=livepatch, journal=True),
+                dict(entry('shpchp: controller unavailable', 'monnie'), unit='', journal=True),
+                dict(entry('kernel shpchp controller unavailable', 'ansy'), unit='', journal=False)]
+    value = data(entries)
+    value['window'].update(since='2026-12-07T09:00:00+09:00', until='2026-12-14T09:00:00+09:00')
+    value['series']['rows'] = [dict(job='ubuntu-nodes', host=host, level='error', count=count)
+                               for host, count in (('ansy', 3), ('monnie', 2))]
+    value['series']['total_count'] = len(value['series']['rows'])
+    return value

@@ -64,17 +64,24 @@ def _normalize_ipv6(match):
     return "<ip>"
 
 
-def syslog_weekly_digest_normalize(line):
+def syslog_weekly_digest_normalize(line, unit="", journal=False):
     """Return (program, message) before masking; retain short IDs such as VMID."""
     line = _one_line(line)
-    line = _ISO_TIME.sub("", line, count=1).lstrip() if _ISO_TIME.match(line) else line
-    line = _SYSLOG_TIME.sub("", line, count=1)
-    cef = _CEF.search(line)
-    if cef:
-        program, body = cef[2] + "/" + cef[5], cef[6]
+    if journal:
+        # Journal messages have no syslog tag: the entire line is the body.
+        program = unit.removeprefix("snap.").removesuffix(".service") if unit else "kernel"
+        body = line
     else:
-        match = _PROGRAM.match(line)
-        program, body = (match[1], line[match.end():]) if match else ("-", line)
+        line = _ISO_TIME.sub("", line, count=1).lstrip() if _ISO_TIME.match(line) else line
+        line = _SYSLOG_TIME.sub("", line, count=1)
+        cef = _CEF.search(line)
+        if cef:
+            program, body = cef[2] + "/" + cef[5], cef[6]
+        else:
+            match = _PROGRAM.match(line) or re.match(r"^(kernel)(?:\s+|$)", line)
+            program, body = (match[1], line[match.end():]) if match else ("-", line)
+    # Consume URLs before times/IPs/ports/IDs can change pieces of the URL.
+    body = re.sub(r"https?://[^\s<>\"'`]+", "<url>", body)
     body = _ISO_TIME.sub("<time>", body)
     body = re.sub(r"\[\s*\d+\.\d+\s*\]", "<kernel-time>", body)
     body = re.sub(r"\b\d{2}:\d{2}:\d{2}(?:\.\d+)?\b", "<time>", body)
@@ -97,7 +104,8 @@ def syslog_weekly_digest_patterns(data):
     """Group raw host × program × normalized body, then sort deterministically."""
     counts = Counter()
     for entry in data["error_entries"].get("entries", []):
-        program, message = syslog_weekly_digest_normalize(entry["line"])
+        program, message = syslog_weekly_digest_normalize(
+            entry["line"], entry.get("unit", ""), entry.get("journal", False))
         counts[(entry["host"], program, message)] += 1
     return [dict(host=h, program=p, message=m, count=n)
             for (h, p, m), n in sorted(counts.items(), key=lambda item: (-item[1], *item[0]))]
@@ -122,7 +130,7 @@ def _header(data, patterns):
              f"error: 総数 {total} 行(Loki集計) / パターン {len(patterns)} (取得 {fetched} 件)"]
     if entries.get("hit_query_limit"):
         missing = max(total - fetched, 0) if isinstance(total, int) else "不明"
-        lines.append(f"[上限到達] Lokiの総数{total}件のうち、取得できたのは古い側から{fetched}件"
+        lines.append(f"[上限到達] Lokiの総数{total}件のうち、取得できたのは新しい側から{fetched}件"
                      f"(取得上限{entries['query_limit']}件)。パターン集計とファイルはその{fetched}件だけが対象で、残り{missing}件は未取得。")
     else:
         lines.append("取得上限: 未到達")
@@ -201,13 +209,15 @@ def _series_notes(data):
     return []
 
 
-def _fit_section(candidates, budget, note):
+def _fit_section(candidates, budget, note, code_block=False):
     """Fit a prefix and its exact omission note together; never omit silently."""
     cost = sum(len(line) + 1 for line in candidates)
     for shown in range(len(candidates), -1, -1):
         suffix = note(shown) if shown < len(candidates) else []
-        if cost + sum(len(line) + 1 for line in suffix) <= budget:
-            return candidates[:shown] + suffix
+        fences = ["```"] if code_block and shown else []
+        fence_cost = 2 * sum(len(line) + 1 for line in fences)
+        if cost + fence_cost + sum(len(line) + 1 for line in suffix) <= budget:
+            return fences + candidates[:shown] + fences + suffix
         if shown:
             cost -= len(candidates[shown - 1]) + 1
     raise ValueError("digest budget cannot fit required omission notes")
@@ -255,7 +265,7 @@ def _render_message(data, report, char_budget, storage_error, controller):
     pattern_reserve = sum(len(line) + 1 for line in pattern_note(0)) if patterns else 0
     table_output = _fit_section(table_lines, char_budget - fixed_cost - pattern_reserve, table_note)
     pattern_budget = char_budget - fixed_cost - sum(len(line) + 1 for line in table_output)
-    pattern_output = _fit_section(pattern_lines, pattern_budget, pattern_note)
+    pattern_output = _fit_section(pattern_lines, pattern_budget, pattern_note, code_block=True)
     message = _mask("\n".join(header + pattern_output + middle + table_output + footer))
     if len(message) > char_budget:
         raise ValueError("digest fixed content exceeds budget")

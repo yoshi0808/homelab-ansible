@@ -6,6 +6,7 @@ reports/incidents/
 reports/proxmox-storage-monthly/
 reports/quory-health-monthly/
 reports/proxmox-running-versions/
+reports/syslog-weekly-digest/
 
 # Ansible retry files
 *.retry

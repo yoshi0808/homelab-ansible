@@ -54,9 +54,9 @@ roles/recovery_exec/files/recovery-loki-helper を再利用しない理由:
 requirement §6.1。helperのALLOWED_COUNT_WINDOWS/ALLOWED_ERRORS_WINDOWSは
 最大24hで7日窓を表現できず、allowlistを広げることはSSH forced command
 経由の調査経路の認可境界そのものを変えることになるため、別実装とする。
-helperファイル自体は変更しない。ただし出力量の上限(ERROR_QUERY_LIMIT/
-MAX_SERIES/MAX_LINE_LENGTH)はhelperの値をそのまま踏襲する(requirement
-§5、独立レビューが2000件を契約違反と判定しCoordinatorが受け入れた)。
+helperファイル自体は変更しない。MAX_SERIES/MAX_LINE_LENGTHはhelperの値を
+踏襲する。error全文はファイルへ保存するため、ERROR_QUERY_LIMITはSlack
+予算とは独立に1000件とする(Yoshinobu、2026-12-14、requirement _010 R2)。
 
 window: 引数を取らない。実行時のJST "now" から遡って7日固定
 (WINDOW_HOURSのリテラル)。cronの実行タイミングが多少ずれても、常に
@@ -93,10 +93,9 @@ WINDOW_HOURS = WINDOW_DAYS * 24  # expressed in hours for the LogQL duration
 # 判定点はfilter側にある(2026-09-04是正、finding 1)。
 MAX_LINE_LENGTH = 300
 
-# Lokiへ要求するerror行の上限。recovery-loki-helperのQUERY_LIMITと同値
-# (2026-09-04是正、finding 1: 独自に2000へ広げていたのは既存helperの
-# 出力量制限を回避しているとレビューが判定し、Coordinatorが受け入れた)。
-ERROR_QUERY_LIMIT = 300
+# error全文はファイルへ出すため、Slack予算と独立した取得上限とする。
+# 新しい側から取得し、出力時は昇順へ戻す(Yoshinobu、2026-12-14、_010 R2)。
+ERROR_QUERY_LIMIT = 1000
 
 # series集計行の上限。recovery-loki-helperのMAX_SERIESと同値・同じ理由
 # (job・host増加への保険。実測は11系列)。超過分は切り捨て、件数を
@@ -354,7 +353,7 @@ def collect_error_entries(start, end):
         "start": rfc3339_utc(start),
         "end": rfc3339_utc(end),
         "limit": str(ERROR_QUERY_LIMIT),
-        "direction": "forward",
+        "direction": "backward",
     }
     data, err = loki_get("/loki/api/v1/query_range", params, timeout=30)
     if err:
@@ -382,6 +381,9 @@ def collect_error_entries(start, end):
             return None, "malformed error_entries: 'stream' labels missing or not an object"
         job = labels.get("job", "")
         host = labels.get("host") or labels.get("unit") or job
+        unit = labels.get("unit", "")
+        unit = unit if isinstance(unit, str) else ""
+        journal = "filename" not in labels
         values = stream.get("values")
         if not isinstance(values, list):
             return None, "malformed error_entries: 'values' is missing or not a list"
@@ -399,12 +401,12 @@ def collect_error_entries(start, end):
                 return None, "malformed error_entries: timestamp {!r} is outside the requested query window".format(
                     ts_ns_raw
                 )
-            raw_entries.append((ts_ns, job, host, line))
+            raw_entries.append((ts_ns, job, host, line, unit, journal))
     raw_entries.sort(key=lambda e: e[0])
     hit_query_limit = len(raw_entries) >= ERROR_QUERY_LIMIT
 
     entries = []
-    for ts_ns, job, host, line in raw_entries:
+    for ts_ns, job, host, line, unit, journal in raw_entries:
         # The start_ns/end_ns bound check above already guarantees ts_ns is
         # well within datetime's representable range, but the conversion is
         # still wrapped defensively -- if it ever raised despite that bound
@@ -430,6 +432,8 @@ def collect_error_entries(start, end):
                 "job": job,
                 "host": host,
                 "line": normalized,
+                "unit": unit,
+                "journal": journal,
             }
         )
     return {"entries": entries, "hit_query_limit": hit_query_limit}, None

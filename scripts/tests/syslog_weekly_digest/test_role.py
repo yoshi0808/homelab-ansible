@@ -15,7 +15,7 @@ import unittest
 
 import yaml
 import _path_setup  # noqa: F401
-from fixtures import BUDGET, DEFAULTS, RETENTION, ROOT, data, entry, sample89
+from fixtures import BUDGET, DEFAULTS, RETENTION, ROOT, data, entry, first_run_sample, sample89
 from syslog_weekly_digest import _date, syslog_weekly_digest_report
 import test_collector as loki
 
@@ -99,6 +99,24 @@ class _LocalHarness(unittest.TestCase):
 
 
 class LocalRoleTests(_LocalHarness):
+    def test_first_run_formats_reach_slack_and_saved_reports(self):
+        value = first_run_sample()
+        result = self.run_play(value)
+        self.assert_success(result)
+        self.assertIn(' 2  ansy  canonical-livepatch.canonical-livepatchd  failed to refresh <url>', result.stdout)
+        self.assertIn('monnie  canonical-livepatch.canonical-livepatchd  daemon shutting down', result.stdout)
+        self.assertIn('ansy  kernel  shpchp controller unavailable', result.stdout)
+        self.assertIn('monnie  kernel  shpchp: controller unavailable', result.stdout)
+        self.assertIn('```', result.stdout)
+        artifact = syslog_weekly_digest_report(value, str(self.directory), RETENTION)
+        text = Path(artifact['txt_path']).read_text()
+        document = json.loads(Path(artifact['json_path']).read_text())
+        self.assertEqual(document['text'], text)
+        for item in value['error_entries']['entries']:
+            self.assertIn(item['line'], text)
+        self.assertEqual(len(document['patterns']), 4)
+        self.assertEqual(sum(p['count'] for p in document['patterns']), 5)
+
     def test_write_modes_json_path_chronology_and_exact_retention_boundary(self):
         value = sample89()
         remove, keep = self.seed_retention(value)
