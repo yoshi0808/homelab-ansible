@@ -58,5 +58,7 @@ run_case check_normal false 0 false "--check" true false
 run_case check_inherited_check_mode_false true 0 false "--check" true false
 run_case marker_absent false 0 false "" false false
 run_case spool_parent_is_file false 0 false "" true true
+run_case capture_skip_true false 0 false "-e capture_skip=true" true false
+run_case capture_skip_false false 1 true "-e capture_skip=false" true false
 
 exit "${overall_rc}"

@@ -247,8 +247,16 @@
     # 1件増える(実測: HEAD版4件 → stat版5件)。`when:` は元々controller側で
     # 評価され、このblockは `delegate_to: localhost` なので、**判定する
     # ファイルシステムと書き込む先が同じ**である。
+    #
+    # 2026-12-15: 呼び出し元が `capture_skip: true` を明示した通知は捕捉しない
+    # (IC-008の例外、ADR-004 (c) 補足)。通知の属性ではなく呼び出し元の宣言で
+    # あり、上の「通知の属性を条件に使わない」は変わらない。使うのは
+    # worktree_sync_notify.yml だけ(Semaphoreジョブを持たず、収集器が相関
+    # できないため)。条件を同じ `when:` に足し、タスクもregisterも増やさない。
     - name: Capture only where a collector will consume the record
-      when: "(capture_collector_marker | default('/etc/homelab-recovery/incident-capture.json')) is exists"
+      when: >-
+        (capture_collector_marker | default('/etc/homelab-recovery/incident-capture.json')) is exists
+        and not (capture_skip | default(false) | bool)
       block:
         - name: Resolve capture context (spool dir, id, record — single evaluation)
           ansible.builtin.set_fact:

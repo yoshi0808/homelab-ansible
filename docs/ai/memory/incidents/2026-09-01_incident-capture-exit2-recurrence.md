@@ -122,3 +122,13 @@ quoryの再起動(10:31)で失敗状態は消えた。対応は `docs/ai/status.
 
 #1334 monnie(〜10:24)と #1337 authy(〜15:58)のあとの収集(07:00〜10:30の間、16:00)は成功しており、登録のあるホストのapplyでは失敗していない。ubuntu applyだけでなく、Proxmoxパッチ時間帯にも同じ理由で失敗している。
 
+
+## 再発(2026-12-14確認、worktree-sync由来)— 抑止する
+
+**状態: 原因判明・修正済み(2026-12-15)。** quory の Operator が 2026-12-14 に journal で確認した。`homelab-incident-capture.service` の Failed は 2026-11-01 以降45件で、うち44件が `no correlated Semaphore job found for a spool record` だった。全件、直前5分以内に worktree-sync の失敗がある(例: 12-13 13:32 の失敗 → spool `1797136321` → 13:35 の収集で Failed)。
+
+経路: `worktree-sync.sh` → `playbooks/worktree_sync_notify.yml` → `roles/common_slack/tasks/notify.yml` → `capture.yml` が `slack_status=error` の spool を書く。worktree-sync は Semaphore ジョブではないので相関先が無い。2026-09-23 の修正(`docs/ai/reviews/incident_capture_exit_semantics/`)が許容したのは相関先の無い info / warning だけで、error は `collection_errors` に数えられ exit 2 になる。
+
+対処(Yoshinobu決定「worktree-syncだけ記録しない」): `worktree_sync_notify.yml` が `capture_skip: true` を渡し、`capture.yml` はそのとき spool を書かない(Policy IC-008 の例外、ADR-004 (c) 2026-12-15 補足)。収集器の判定と、他の通知経路の捕捉は変えていない。
+
+**上の2026-09-01の「抑止しない」との関係:** 9月に抑止しないとしたのは、相関先を持ちうる通知(`pve1` の計画停止など、Semaphore ジョブ由来の通知)が**たまたま**相関しなかった場合である。そこで止めると本物の障害記録を捨てうる。worktree-sync はそもそも Semaphore ジョブを持たないため**一度も相関できず**、記録は収集器を必ず失敗させるだけだった。しかも通知そのものが #alerts に出ている。抑止するのはこの経路だけで、9月の結論は変えない。

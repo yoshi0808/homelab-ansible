@@ -27,6 +27,9 @@
       vars:
         slack_channel: "{{ 'alerts' if sync_status in ['error', 'warning'] else 'info' }}"
         slack_status: "{{ sync_status }}"
+        # 障害記録(spool)を書かない。Semaphoreジョブではないため収集器が相関
+        # できず、#alertsへの通知自体が記録を兼ねる(IC-008の例外)。
+        capture_skip: true
         slack_title: "{{ sync_title }}"
         slack_message: |
           {{ sync_message }}
