@@ -168,18 +168,19 @@ DELETE直前に assert で上記条件を固定する。
 <!-- CCK-012 -->
 机上（連結したPEM）ではなく、**実際にTLSで配信されるチェーン**を検証する。
 
-1. リーフ指紋一致: `community.crypto.get_certificate` で配信リーフの指紋を取得し、
+1. リーフ指紋一致: `community.crypto.get_certificate` で配信リーフを取得し、その指紋を
+   `community.crypto.x509_certificate_info` で求めて、
    アップロードAPIレスポンスの fingerprint と正規化照合（有効化直後は再起動途中の
    ことがあるためリトライ。既定6回 × 5秒）。
-2. 3階層順序一致: `openssl s_client -showcerts` で配信チェーンを取得（収集のみ）し、
+2. 3階層順序一致: `community.crypto.get_certificate`（`get_certificate_chain: true`）で
+   配信チェーンを取得し、
    証明書単位の順序付きリストに分割して、0/1/2番目がそれぞれ
    リーフ / Home-TLS-CA / Home-RADIUS-CA と**位置一致**することを確認する。
    段数が3であることも確認する。
 
 <!-- CCK-013 -->
 総合判定 `cloudkey_verify_ok = リーフ指紋一致 and 3階層順序一致`。
-`openssl s_client` を使う shell は情報収集のみで、判定と fail 制御は
-Ansible tasks 側に置く（core.md の責務分離）。
+収集はmoduleで行い、判定と fail 制御は Ansible tasks 側に置く（core.md の責務分離）。
 
 ## 5. ライフサイクル・処理フロー
 
@@ -289,3 +290,4 @@ account名、credential保管path、Vault password fileの実値はPolicyへ記�
 | v1.2 | 2026-07-26 | 実行ホストを特定名へ限定する記述を削除(実行権限の実体はSSH鍵`ann`保有者であり、Policyの対象外)。CCK-005を「CloudKeyへアップロードする鎖の形式」に限定し、トラストストアとの別レイヤー性をCCK-021として明示。§4.1の秘密鍵の主語を中間CAへ限定しCCK-022でルートCA秘密鍵のオフライン保管をCERT-006へ相互参照。無条件force運用の更新トリガをCCK-023として明文化。 |
 | v1.3 | 2026-08-25 | CCK-003の「実行元(開発)=ansy」「実行権限の実体はSSH鍵`ann`」を現状へ改めた。`id_ann`は2026-08-19にansyから削除済みで(`docs/ai/policies/execution_boundary_policy.md` EXEC-005)、開発側からの実行経路は無く、実行はquoryのSemaphore Task Templateのみである。§1比較表の同項目と§5の自動実行例に残っていた同じ食い違いも合わせて改めた。 |
 | v1.4 | 2026-08-25 | CCK-008「API contract」を、`unifi_backup_fetch_policy.md`（UNIFI-007）と共有する認証契約の正本と明示した。CSRF導出は実装ごとに異なることと、unifi_backup_fetch側の差分（ヘッダー優先+JWT fallback）への相互参照を1行追記した。規定文の意味は変えていない。 |
+| v1.5 | 2026-12-20 | CCK-012 / CCK-013の検証手段を実装に合わせた。指紋は`get_certificate`では得られないため`x509_certificate_info`で求め、チェーンは`get_certificate`の`get_certificate_chain`で取得する(`openssl s_client`は使っていない) |

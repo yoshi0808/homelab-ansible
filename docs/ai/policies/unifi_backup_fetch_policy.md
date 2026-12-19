@@ -57,9 +57,8 @@ CloudKey へは必ずホスト名で接続する（私設 CA + `Origin` ヘッ�
 <!-- UNIFI-014 -->
 ### 9. 自動実行
 
-他の定常jobと衝突しない時間帯に、quory の
-systemd timer で**週次**実行する（Semaphore UI 導入後は Schedule へ移行）。実行時刻・曜日の
-実値は `roles/systemd_timers/defaults/main.yml`、または Semaphore Schedule設定
+他の定常jobと衝突しない時間帯に、quory の Semaphore Schedule で**週次**実行する。
+実行時刻・曜日の実値は Semaphore Schedule設定
 （`roles/semaphore_templates/defaults/main.yml` の `semaphore_schedules_catalog`）を正本とする。
 
 - Ansible playbook 内で git pull はしない（core.md）。
@@ -171,7 +170,7 @@ X-CSRF-Token / Origin）・`validate_certs: false`は、`cert_renew_cloudkey_pol
 - バックアップ生成を伴う `GET /api/backup/download`（UNIFI-002）にも、状態変更系と
   同じ認証ヘッダー一式（CCK-008）を付与する。メソッドがGETであることを理由に省略しない。
 
-- 認証情報は `inventories/vars/cloudkey.yml`（Ansible Vault 暗号化済み）から取得する。
+- 認証情報は Ansible Vault で暗号化した変数（`cloudkey_api_user` / `cloudkey_api_password`）から取得する。保管pathの実値は本Policyへ書かない（CCK-020）。
   - アカウントは UniFi OS の**ローカルアカウント**（2FA 無効・API 利用可）。
     クラウド SSO / 2FA 有効アカウントは `/api/auth/login` で弾かれる。
 - CSRF（優先順位。CCK-008との差分）: レスポンスヘッダー **`X-CSRF-Token` を最優先**、
@@ -204,7 +203,7 @@ X-CSRF-Token / Origin）・`validate_certs: false`は、`cert_renew_cloudkey_pol
 | `playbooks/unifi_backup_fetch.yml` | 入口。pve1 / become 実行、block・rescue・always、Slack 通知、再 fail。 |
 | `roles/unifi_backup_fetch/tasks/main.yml` | Phase 0〜5 のライフサイクル本体。 |
 | `roles/unifi_backup_fetch/defaults/main.yml` | 既定パラメータ（下表）。 |
-| `inventories/vars/cloudkey.yml`（Vault） | `cloudkey_api_user` / `cloudkey_api_password`（cloudkey_cert_deploy と共有）。 |
+| Vault変数 | `cloudkey_api_user` / `cloudkey_api_password`（cloudkey_cert_deploy と共有）。 |
 
 ### 既定パラメータ（defaults/main.yml）
 
@@ -244,6 +243,7 @@ X-CSRF-Token / Origin）・`validate_certs: false`は、`cert_renew_cloudkey_pol
 | v1.3 | 2026-08-02 | 本文に埋め込まれていた実測日付を除去し、規則本文とUNIFI番号だけを残す整理を行った(`docs/ai/reviews/norm_docs_rationale_removal_round3/`)。CSRFヘッダー優先順位の実機確認事実(実測日を除いても事実自体は不変)から日付だけを除去した。許可・禁止・停止条件、UNIFI番号はいずれも変更していない。UNIFI番号の新設・退番はない |
 | v1.4 | 2026-08-25 | UNIFI-019の`--check`意味論をTS-030後の停止assert方式へ改めた(旧文はTS-030導入前のまま残っていた)。UNIFI-014から`ubuntu_vm_patch_policy.md`「深夜リブートスケジュール」への参照(参照先はOperations Contextへ委譲済みで実体を持たない)と、実行時刻・曜日の実値を落とし、`roles/systemd_timers/defaults/main.yml`・`semaphore_schedules_catalog`へのポインタへ改めた。UNIFI-010の世代数実値(8)、UNIFI-012の鮮度ガード実値(60秒・pve2側500ms)、既定パラメータ表(§11)の既定値列を落とし、`roles/unifi_backup_fetch/defaults/main.yml`（pve2側は`docs/ai/policies/time_sync_check_policy.md` TIME-005）へのポインタへ改めた。 |
 | v1.5 | 2026-08-25 | UNIFI-001とUNIFI-007の「cloudkey_cert_deployと共有」という文言を、共有範囲・正本が`cert_renew_cloudkey_policy.md`（CCK-008）であることを明示する形へ改めた。UNIFI-007のログインパス・TOKEN cookie・認証ヘッダー・`validate_certs: false`の重複規定文をCCK-008へのポインタへ置換し、CSRF導出（ヘッダー優先+JWT fallback）を自分の差分として明示した。規定文の意味は変えていない。 |
+| v1.6 | 2026-12-20 | UNIFI-014の実行機構を、移行済みのSemaphore Scheduleに改めた(systemd timerと移行の注記を削除)。認証情報の保管pathの実値を本文と表から外し、変数名とVaultを正本とするCCK-020の書き方に揃えた |
 
 
 <!-- UNIFI-017 -->
@@ -259,7 +259,7 @@ X-CSRF-Token / Origin）・`validate_certs: false`は、`cert_renew_cloudkey_pol
 <!-- UNIFI-018 -->
 ### 運用メモ
 
-- CloudKey 側パスワードを変更したら、`ansible-vault edit inventories/vars/cloudkey.yml` で
+- CloudKey 側パスワードを変更したら、`ansible-vault edit` でこの変数を持つVaultファイルの
   `cloudkey_api_password` を更新する。無効資格では `/api/auth/login` が
   `403 AUTHENTICATION_FAILED_INVALID_CREDENTIALS` を返す（cloudkey_cert_deploy も同時に失敗する）。
 

@@ -60,13 +60,13 @@ setup、action、notificationは安全度と目的が異なる。setup入口の�
 investigate追加後は`recovery_exec_setup.yml`を正規入口としてwrapper、dispatch、Codex向け説明を同時に配備する。
 
 <!-- AR-080 -->
-manual service restartは`authy` / `monnie`だけを対象とし、`sophos-fw`を対象外とする。
+manual service restartは`authy` / `monnie`と検証用の`sandbox`だけを対象とし、`sophos-fw`を対象外とする。
 
 <!-- AR-081 -->
-manual VM rebootは`authy` / `monnie` / `sophos-fw`だけを対象とする。
+manual VM rebootは`authy` / `monnie` / `sophos-fw`と検証用の`sandbox`だけを対象とする。
 
 <!-- AR-082 -->
-manual HA failoverは`authy` / `sophos-fw`だけを対象とし、`monnie`を対象外とする。
+manual HA failoverは`authy` / `sophos-fw`と検証用の`sandbox`だけを対象とし、`monnie`を対象外とする。
 
 ## 4. 判断軸
 
@@ -116,7 +116,7 @@ target別のTTL付きmuteと、明示的なresumeまで継続するTTLなしglob
 muteまたはglobal pauseが有効ならprobe cycleをskipし、そのtargetの連続失敗counterをresetする。push経路もtarget別muteを確認する。
 
 <!-- AR-077 -->
-自動muteは次の契約を維持する。段階単位のplaybookは一律120分とし、待ち時間を個別に最適化しない。`proxmox_evacuate_node.yml`は`authy` / `monnie` / `sophos-fw`へ120分、`proxmox_patch_apply_node.yml`は同3 targetへ120分、`proxmox_restore_vm_placement.yml`は同3 targetへ120分、`ubuntu_nightly.yml`はreboot対象の`authy` / `monnie`へ120分、`ubuntu_vm_full_upgrade.yml`はapply対象の`authy` / `monnie`へ120分。
+自動muteは次の契約を維持する。段階単位のplaybookは一律120分とし、待ち時間を個別に最適化しない。`proxmox_evacuate_node.yml`は`authy` / `monnie` / `sophos-fw`へ120分、`proxmox_patch_apply_node.yml`は同3 targetへ120分、`proxmox_restore_vm_placement.yml`は同3 targetへ120分、`ubuntu_nightly.yml`はreboot対象の`authy` / `monnie`へ120分、`ubuntu_vm_full_upgrade.yml`はapply対象の`authy` / `monnie`へ120分。段階単位でない`grafana_provisioning`のGrafana restartは、`monnie`へ15分とする。
 
 `proxmox_patch_weekly_full.yml`だけは例外として同3 targetへ360分を設定する。これは両nodeを跨ぐ多時間orchestration全体を先頭で一括して覆う毛布であり、段階単位の120分へ揃えない。段階mute間の待ちが延びた場合(reboot後のhealthcheck retry等)に被覆が切れ、internetに面する`sophos-fw`で誤発火する経路を塞ぐためである。mute設定は`max(既存until, now + minutes)`で既存の窓を短縮しないため、毛布と段階muteは安全に併存する。
 
@@ -219,7 +219,7 @@ push keyはtarget固有のforced commandへ固定し、target側から引数を�
 `ann`の既存keyを`recovery-exec`へ流用してはならない。
 
 <!-- AR-022 -->
-`authy` / `monnie`の`authorized_keys`はinvestigate / actionの2 entryだけをtemplateで排他的に管理する。
+`authy` / `monnie`の`authorized_keys`は、investigate / actionに、開発側の調査鍵とOperatorの調査鍵を加えた4 entryだけをtemplateで排他的に管理する。追加の2 entryはinvestigateと同じdispatchへ着地させ、action側へ着地させない。
 
 ### Investigate / actionのallowlist
 
@@ -385,3 +385,4 @@ Codex wrapperはsudo、setuid、file capabilityによる権限昇格を前提に
 | 2026-08-25 | Pull ladderの説明文にあった未定義識別子「P4」(本文書のどこにも定義が無い)と、列挙と一致しない数の宣言「4分岐」を削除した。許可・禁止・停止条件は変更していない。 |
 | 2026-08-25 | AR-102後段(「境界は能力の不在で作る」)を`docs/ai/core.md`「安全機構がブロックしたとき」への1行ポインタへ改めた(core.mdの原則文の言い直しで領域適用を加えていなかった)。前段(execpolicy禁止)は領域適用のため本文のまま残した。AR番号の新設・退番はない。 |
 | 2026-10-05 | AR-096を改訂し、log本文の固定文字列一致(文字種と長さを限定)を許した(Yoshinobu決定)。2026-07-29の導入時は本文filterを「初版に含めない、実運用で判断する」と先送りしていたものが禁止として写されていた。正規表現の禁止、AR-097〜AR-101は変更していない。AR番号の新設・退番はない。案件記録: `docs/ai/reviews/loki_text_filter/` |
+| 2026-12-20 | AR-080〜AR-082の対象に、実装が許可している検証用の`sandbox`を加えた。AR-077の自動muteの契約に、`grafana_provisioning`のmonnieへの15分を加えた。AR-022の`authorized_keys`を、実装どおり4 entry(investigate / actionと、同じinvestigate dispatchへ着地する開発側・Operatorの調査鍵)に改めた |

@@ -70,7 +70,7 @@ non-apt productの初期対象は`monnie`へmanual installされたPrometheusだ
 `prometheus_update_check.yml`はmonnieのnon-apt Prometheusを対象に、`prometheus_update_check_operation=inspect|update|rollback`を1本のplaybookで扱う。
 
 <!-- UV-053 -->
-本Policy対応playbookは方針1 VMだけを対象とし、方針2 nodeをAnsible管理対象にしない。
+`ubuntu_nightly.yml`は方針1 VMだけを対象とする。`ubuntu_vm_full_upgrade.yml`は方針2 nodeも月次の点検と確認付きsingle-node manual applyの対象に含め、manual applyでrebootが必要になった場合は、そのapplyがrebootまで行う(quoryは遅延reboot)。この経路は人の判断によるmanual applyであり、UV-011 / UV-012のreboot契機の規定は変えない。
 
 <!-- UV-054 -->
 方針1 VMには、そのVMが提供するserviceに応じた専用healthcheck playbookを用意する。
@@ -365,7 +365,7 @@ Prometheusのupdateとrollbackは、人間が`prometheus_update_check.yml`を`-e
 ### Rebootと対象境界
 
 <!-- UV-048 -->
-方針2 nodeをAnsible管理、監視、healthcheckの対象にしない。
+方針2 nodeを`ubuntu_nightly.yml`の自動適用と、固定時刻のreboot lifecycleの対象にしない。監視と月次のfull-upgrade(点検と確認付きmanual apply)の対象からは外さない。
 
 ## 8. 変更履歴
 
@@ -379,3 +379,4 @@ Prometheusのupdateとrollbackは、人間が`prometheus_update_check.yml`を`-e
 | 2026-07-25 | UV-079〜UV-082をSemaphore移行済みの実態に合わせて再定義し、具体的な時刻表記をOperations Contextへ委譲。単独で浮いていたUV-083をUV-079へ統合し削除。主力product明示の規範としてUV-084を追加し、`ubuntu_vm_full_upgrade`のunpoller対応(実装)と対応付け |
 | 2026-08-23 | アップデート(系統内のリビジョン)とアップグレード(系統を跨ぐバージョン)の軸をUV-085〜UV-089として明文化。aptが両レーンに跨がることと、apt以外の適用が人の明示を要すること(UV-035〜UV-038)を、現行の境界どおりに書いた。実装にしか無かったStatus 5値とreasonの定義をUV-090〜UV-094として取り込み、`UPGRADE_READY`が適用の推奨でないことを明記。UV-032からapt以外の結果によるStatus昇格を外し、事実の提示に留めた |
 | 2026-12-12 | UV-095を新設し、single-node manual applyの起動を、人の承認のあとでquoryのOperatorが行えるようにした(Yoshinobu決定、ADR-018)。UV-086に、その形も人が行う適用に含むことを足した。承認は1台ごとに人が行い、playbookのgateは変えていない |
+| 2026-12-20 | UV-048を「方針2 nodeを`ubuntu_nightly.yml`の自動適用と固定時刻rebootの対象にしない」へ狭め、UV-053を、月次full-upgradeが方針2 nodeを点検と確認付きmanual applyの対象に含める形へ改めた(Yoshinobu決定)。旧文は他の4 Policyが定めるansy / quoryの監視・管理と、本Policy §3の対応playbookの列挙と両立していなかった |

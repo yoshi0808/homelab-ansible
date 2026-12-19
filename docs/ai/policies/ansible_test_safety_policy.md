@@ -17,7 +17,7 @@ playbookごとに「`--check`の有無で挙動がどう変わるか」「本実
 
 | 種別 | 意味 |
 |---|---|
-| `safe-readonly` | 完全read-only(収集・観測のみ)。ゲート不要、常に本実行してよい |
+| `safe-readonly` | パッケージ索引の更新(`apt-get update`)を除き、対象の状態を変えない(収集・観測のみ)。ゲート不要、常に本実行してよい |
 | `role-guarded` | 副作用がSlack通知のみで、`roles/common_slack/tasks/notify.yml`の抑止guard(TS-031)で止まる |
 | `risk-accepted` | 破壊性はあるが、§4の2条件を満たすため常に本実行してよいと人間が判断したもの。**dry-runを持たず、`--check`を渡された場合は適用せずに停止する**(TS-030) |
 | `check-mode-native` | read-onlyな診断・検証部分は`--check`でも常に本実行し、実際の破壊的操作(またはそれに依存する後続処理)だけを`ansible_check_mode`でゲートする |
@@ -168,3 +168,4 @@ roleやtask fileへ`tester-gate`の分類名と理由を複製しない。**参�
 | 2026-08-02 | `tester_mode`を渡すと停止する移行assertを29本のplaybookから削除し(`# tester-gate:`マーカーは対象外)、「背景: `tester_mode` / `tester_gate` roleとの区別」節を削除した。**退番: TS-003 / TS-004(再利用しない)**。`tester_mode`という識別子はリポジトリの現行の指示・コードから完全に消えた。案件記録: `docs/ai/reviews/tester_mode_full_removal/2026-08-02_009_implement_r10.md` |
 | 2026-08-02 | 本文に埋め込まれていた移設元注記・Incident日付・分類設計日・実例日付を除去し、規則本文とTS番号だけを残す整理を行った(`docs/ai/reviews/norm_docs_rationale_removal_round3/`)。許可・禁止・停止条件、TS番号はいずれも変更していない。TS番号の新設・退番はない |
 | 2026-08-02 | TS-031へ第3の抑止条件(AIエージェントセッション検出、環境変数`CLAUDECODE`)を追加し、明示送信の`slack_force_send`がこの条件だけを上書きし`skip_notifications`・`ansible_check_mode`を上書きしないことを明記した(TS番号の新設・退番はない)。TS-005の`role-guarded`定義文からTS-031への参照を追加した。案件記録: `docs/ai/reviews/slack_send_optin/` |
+| 2026-12-20 | TS-005の`safe-readonly`の定義に、対象のパッケージ索引の更新(`apt-get update`)を含めてよいことを書き足した。2026-08-04の判断(`proxmox_patch_dryrun.yml`を`safe-readonly`とする)と、TS-005の「完全read-only」が両立していなかった |

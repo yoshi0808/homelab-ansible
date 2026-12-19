@@ -47,7 +47,7 @@ syslog系統の収集対象は次の8つとする。対象の追加・削除はr
 
 | 対象 | 到達経路 | Lokiのjob |
 |---|---|---|
-| `monnie` | 自ホストのjournalをlocal Alloyが読む | system stream |
+| `monnie` | 自ホストのjournalをlocal Alloyが読む | `ubuntu-nodes` |
 | `ansy` / `quory` / `authy` | 各hostのrsyslogがmonnieへ転送 | `ubuntu-nodes` |
 | `pve1` / `pve2` | 同上 | `pve-nodes` |
 | `sophos-fw` | 同上 | `sophos-fw` |
@@ -239,7 +239,7 @@ sender rolloutは一度に1 hostだけを対象にし、前段のend-to-end確�
 ## 6. 通知方針
 
 <!-- LOG-047 -->
-**syslog系統からの通知は未実装である。** Loki を参照する alert rule、Loki ruler、Alertmanagerのいずれも配備していない。dashboardに記載されたPhase 3のalert説明は将来設計のnoteであり、現行の通知契約ではない。
+**syslog系統からの検知(alert)は未実装である。** Loki を参照する alert rule、Loki ruler、Alertmanagerのいずれも配備していない。syslog系統から定期に送る通知は、LOG-063の週次ダイジェスト(要約)だけである。dashboardに記載されたPhase 3のalert説明は将来設計のnoteであり、現行の通知契約ではない。
 
 **未実装であるかどうかは、配備されている alert rule の datasource が Loki を参照しているかで判断する** — 現行の4ルールはすべてPrometheus参照(metrics系統)である。
 
@@ -355,6 +355,7 @@ log-based Slack alertはlabels / alert rulesをcollection plane上へ載せるPh
 |---|---|---|
 | **v4.1** | **2026-08-02** | 本文に埋め込まれていた改訂注記・実測日付・判断の引用(Yoshinobu判断の逐語引用)・時点履歴の個別条項を除去し、規則本文とLOG番号だけを残す整理を行った(`docs/ai/reviews/norm_docs_rationale_removal_round3/`)。LOG-073の退番記録(本文にあった「退番(2026-07-30、v4.0)。再利用しない。」段落)を本節へ移し確定。**退番: LOG-073(再利用しない)**。内容は上記v4.0行のとおり。「時点履歴を現行契約に昇格させない」節のLOG-045 / LOG-046(Phase 2の時点別状態を個別に名指しする条項)をLOG-044の一般規則(「特定時点のPhase完了状態や実装状況は時点履歴として保持し、現行のnotification contractや許可条件として固定しない」)へ統合。**退番: LOG-045 / LOG-046(再利用しない)**。LOG-061は`../reviews/policy_standardization/2026-07-25_021_investigation_remaining_policies_rewrite.md`への保存先指定を含むため本文にそのまま残した。既存の許可・禁止・停止条件の内容、他のLOG番号は変更していない |
 | v4.2 | 2026-12-13 | 週次ダイジェストの送信先をSlack `#info` から `#syslog` へ変更したことを§1の表(LOG-063)へ反映。LOG番号の新設・退番はない |
+| v4.3 | 2026-12-20 | LOG-068の表で`monnie`のLokiのjobを実装どおり`ubuntu-nodes`に改めた(「system stream」はAlloy componentの名前で、LOG-021の記述は残す)。LOG-047の「通知は未実装」を「検知(alert)は未実装」に改め、週次ダイジェストが定期通知として実装済みであることと両立させた。LOG番号の新設・退番はない |
 | v1.0 | 2026-07-16 | PromtailからAlloyへのPhase 1移行を契機にPolicyを新設 |
 | v2.0 | 2026-07-17 | remote syslog funnelと4-value severity contractを追加 |
 | v2.1 | 2026-07-18 | Ubuntu sources、self-noise suppression、message-only body、dashboard defaultsを更新 |

@@ -128,7 +128,7 @@ actual renewal role名は`homelab_cert_renew`である。CloudKeyの証明書更
 <!-- CERT-010 -->
 ### 7. 中間CA有効期限監視（v2.0追加）
 
-prepare_ca.yml の実行時に home_tls_ca.crt の残存日数を確認する。
+CA準備の点検段で home_tls_ca.crt の残存日数を確認する。
 
 | 残存日数 | 動作 |
 |---|---|
@@ -239,7 +239,7 @@ v2.0 以降、配布するサーバー証明書は以下のフルチェーン形
 そのエンドポイントに対する検証だけが失敗する。確認方法と現状はOperations Contextおよび
 実測結果を正本とする。
 
-生成タイミング: issue.yml の署名タスク直後に quory（tmpfs）上で cat 連結して作成する。
+生成タイミング: 発行段の署名タスク直後に quory（tmpfs）上で cat 連結して作成する。
 
 ファイルパス: `{{ cert_renew_ca_dir }}/certs/{{ inventory_hostname }}.fullchain.crt`
 
@@ -349,3 +349,4 @@ CA資材の配置、mode、offline root、runtime staging、owner非固定の制
 | v2.4 | 2026-08-01 | CERT-023を新設。夏季のpve1平日シャットダウン運用を受け、`cert_renew.yml`でpve1 / pve2が到達不能な場合は当該nodeをスキップしWARNING通知のうえ正常終了する（`ansy` / `monnie`は従来どおり失敗）。§6の通知チャンネル選択に、`alerts`通知と終了コードが独立である旨を追記。実装と検証は`docs/ai/reviews/cert_renew_unreachable_node/`。 |
 | v2.5 | 2026-08-06 | CERT-024を新設し、更新の起動頻度を「更新猶予の窓に機会が2回以上入るか」で決める規範にした。`cert_renew.yml`は月次強制から**週次・期限駆動・週末実行**へ移行し、カタログの`force_renew`既定値を`false`へ変更（surveyは残し、強制が要る場面では打てる）。`cert_renew_quory.yml`は月次強制のまま、timerを`Persistent=true`へ変更して実行主体停止時の取りこぼしを埋める。**2つの入口は脆さの種類が違うため同じ対処を適用しない**ことを明記。あわせてCERT-023の「復帰後の追いかけ更新は自動化していない」という記述を、週次実行が拾う現状へ改めた。 |
 | v2.6 | 2026-08-25 | CERT-013末尾の「両経路とも月次強制」という旧文（v2.5で移行済みのはずが改訂漏れしていた）を削除し、定常運用の起動頻度・強制要否はCERT-024を正本とする形へ改めた。CERT-024表の`cert_renew_quory.yml`実行時刻の実値（毎月1日 00:35）を落とし、`roles/systemd_timers/defaults/main.yml`の`cert-renew-quory`エントリへのポインタへ置換。 |
+| v2.7 | 2026-12-20 | 処理の所在を示していたファイル名(`prepare_ca.yml` / `issue.yml`。主入口の`cert_renew.yml`は使わない)を、段の名前(CA準備の点検段・発行段)に改めた |

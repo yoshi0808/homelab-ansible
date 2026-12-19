@@ -210,7 +210,7 @@ severityはホストの状態区分ごとに独立して決め、ジョブのfai
 | `roles/time_sync_check/defaults/main.yml` | 既定パラメータ。 |
 | `playbooks/time_sync_ntp_reference.yml` | 入口（変更系、準備作業）。 |
 | `roles/time_sync_ntp_reference/tasks/main.yml` | chronyホストへのquory参照追加（conf.d drop-in）。 |
-| `inventories/vars/cloudkey.yml`（Vault） | `cloudkey_ssh_user`/`cloudkey_ssh_password`。 |
+| Vault変数 | `cloudkey_ssh_user`/`cloudkey_ssh_password`。保管pathの実値は本Policyへ書かない（CCK-020）。 |
 
 ## 8. 変更履歴
 
@@ -238,3 +238,4 @@ role / playbook）
 | v1.3 | 2026-08-02 | 本文に埋め込まれていた改訂経緯・実施日付を除去し、規則本文とTIME番号だけを残す整理を行った(`docs/ai/reviews/norm_docs_rationale_removal_round3/`)。TIME-001からSSH方式検討の経緯段落(受け皿は`docs/ai/reviews/time_sync_check/2026-06-23_006_implement.md`)、TIME-007から2026-06-25実施時の登録値スナップショット(その後quory.internal→IP変更で陳腐化済み)を除去し、busybox ntpdのNXDOMAIN失敗とIP登録という現在も有効な事実・規則は日付なしで残した。許可・禁止・停止条件、TIME番号はいずれも変更していない。TIME番号の新設・退番はない |
 | v1.4 | 2026-08-25 | TIME-017の分類実値複製をやめ、各playbookヘッダのマーカー(TS-007)を正本とする形へ改めた。「§3参照」×2をTIME-007への直接参照に直し(節番号の体系がずれ、旧「§3」が解決しない状態だった)。TIME-005の閾値実値(500ms/5000ms)を落とし、既定値は`roles/time_sync_check/defaults/main.yml`を正本とする形へ改めた。意味論(sophos-fwは他ホストより大きい専用閾値を使う)は維持。 |
 | v1.5 | 2026-08-25 | TIME-010の責務分離規範の参照先を、移設に追随して`docs/ai/context/operations/healthcheck.md`から`skills/ansible-implementation-style/SKILL.md`「check系shellの責務分離」へ付け替えた。規則本文・TIME番号は変更していない。 |
+| v1.6 | 2026-12-20 | 認証情報の保管pathの実値を表から外し、変数名とVaultを正本とするCCK-020の書き方に揃えた |

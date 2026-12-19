@@ -129,9 +129,9 @@ dry-runは次の順でStatusを決める。
 
 - 更新なし: `NO_UPDATES`
 - apt simulation失敗: `BLOCKED`
+- 置換先のない重要remove: `BLOCKED`
 - major upgrade疑い: `MAJOR_UPGRADE_DETECTED`
-- 重要コンポーネント更新: `MAINTENANCE_REQUIRED`
-- removeあり: 置換関係に応じて`MAINTENANCE_REQUIRED`または`BLOCKED`
+- 重要コンポーネント更新、または置換先のあるremove: `MAINTENANCE_REQUIRED`
 - 重要コンポーネント更新もremoveもなし: `PATCH_READY`
 
 ### 3.3 evacuate
@@ -239,7 +239,7 @@ local user必須、特定機能有効時だけ、DoSだけ、XSSだけ、物理a
 - install / removeが大量にある。
 - `pve-manager`のmajor versionが変わる疑いがある。
 
-**「大量」を件数で判定する段の閾値は、実装側の既定値を正本とし、本Policyへ数値を書かない**(dry-run段は件数閾値を持たず、apply直前のre-dry-run段だけが件数で判定する)。同名の判定をUbuntu VM側も持つが、**別の値である** — apply段の値は `roles/proxmox_patch_apply_node/defaults/main.yml` の `proxmox_patch_apply_major_upgrade_threshold`、Ubuntu VM側は `roles/ubuntu_vm_full_upgrade/defaults/main.yml` の `ubuntu_vm_full_upgrade_major_total_threshold` / `..._major_remove_threshold` が正本である。
+**「大量」を件数で判定する段の閾値は、実装側の既定値を正本とし、本Policyへ数値を書かない**(dry-run段のStatusは件数で変わらず、apply直前のre-dry-run段だけが件数でStatusを決める。weekly fullは退避とmuteの前に、apply段と同じ閾値でre-dry-run段の見込みを判定し、超えるnodeが1つでもあれば今回の実行を見送る)。同名の判定をUbuntu VM側も持つが、**別の値である** — apply段の値は `roles/proxmox_patch_apply_node/defaults/main.yml` の `proxmox_patch_apply_major_upgrade_threshold`、Ubuntu VM側は `roles/ubuntu_vm_full_upgrade/defaults/main.yml` の `ubuntu_vm_full_upgrade_major_total_threshold` / `..._major_remove_threshold` が正本である。
 
 `MAJOR_UPGRADE_DETECTED`は通常patchから除外し、自動適用せず別project化する。Roadmap / Release Notesを参照してpve2検証計画を作り、pve1を最後にする。人間が個別に判断し、手動apply modeと`MAJOR_UPGRADE_DETECTED`に一致する明示的確認文字列を用いて`proxmox_patch_apply_node.yml`を単体実行する経路は許可する(SB-027、SB-031)。この手動経路は別project化した通常の検証計画の代替ではなく、単一nodeへ緊急に適用する必要がある場合の例外である。
 
@@ -430,6 +430,7 @@ Sophos Firewall VMのHA relocateはstop → migrate → startであり、VM再�
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-20 | SB-025の判定の並びで、置換先のない重要removeの`BLOCKED`を`MAJOR_UPGRADE_DETECTED`より前に置いた(2026-09-26 Yoshinobu承認済みの実装の順序。MAJORを先にすると確認文字列で手動適用でき、SB-062が破れる)。SB-041の閾値の記述に、2026-09-20に承認されたweekly fullの見送り判定(退避の前にapply段の閾値で見込みを判定する)を書き足した |
 | 2026-11-28 | SB-100を新設し、週次パッチの古いkernel削除をSB-004(無人のremoveを自動適用しない)の例外として許可した(Yoshinobu承認、`docs/ai/reviews/proxmox_old_kernel_cleanup/`)。対象はkernel更新で再起動しpost-healthcheckが`OK`のnodeに限り、`proxmox-boot-tool`が起動用に選んだ版と実行中の版を残す。他の許可・禁止・停止条件は変更していない |
 | 2026-11-14 | SB-020の`proxmox_running_versions.yml`行を、対象hostへquory / authy / monnieを加え、収集項目(package版・再起動待ち・直近apply補助情報)を足した内容へ改めた(Yoshinobu承認)。read-only収集と固定Notionページの上書きだけを行う点は変えていない。pve1・pve2両方の不達を非0とする条件は従来の「全系の到達不能」と同じで、Ubuntu hostの到達不能は継続として扱う分類を新たに加えた |
 | 2026-10-16 | SB-020の表へ`proxmox_running_versions.yml`(semi-safe)を追加した(Yoshinobu承認)。稼働中の版の収集と固定Notionページの上書きだけを行い、hostを変更しない。許可・禁止・停止条件の既存規定は変更していない |

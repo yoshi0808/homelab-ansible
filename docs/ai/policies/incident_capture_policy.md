@@ -58,7 +58,7 @@
 理由は、quory自身の作業ツリーを清潔に保つことである。quoryは `git pull --ff-only` で確定済みコードを取得する本番実行基盤であり、汚れると取得が止まる。
 
 <!-- IC-030 -->
-**証拠の書込に必要な権限は `reports/incidents/` 配下にのみ与える。`reports/` 直下へ与えてはならない。** `reports/` 直下には `proxmox_patch_apply_node` がパッチ適用ゲートの入力として読む成果物が含まれるため、そこへの書込権を持つidentityは**パッチ適用の可否を書き換えられる**(`docs/ai/adr/003-incident-capture-collector-runtime.md` 制約5・b-1)。この禁止は捕捉と収集の両段に適用する。
+**証拠の書込に必要な権限は `reports/incidents/` 配下にのみ与える。`reports/` 直下へ与えてはならない**(`docs/ai/adr/003-incident-capture-collector-runtime.md` 制約5・b-1)。この禁止は捕捉と収集の両段に適用する。
 
 <!-- IC-011 -->
 **収集の失敗を握りつぶさない。** 何を試みて何が取れなかったかを記録し、非ゼロ終了で外部から可視化する。最悪の壊れ方は静かに空の証拠を作り続けることである。
@@ -136,7 +136,7 @@
 **見直しのきっかけを出す通知は「前回の見直し時点からの差分」を数える。** 通知が1回飛ばなくても、次の通知が取りこぼしを含むこと。
 
 <!-- IC-026 -->
-本Policyに書かれていない能力の拡張 — 名前付き操作カタログへの**非冪等**な操作の追加、新しい常時接続チャネル、`recovery.io` allowlistの拡張 — は、要件段階でYoshinobuの判断を要する。
+本Policyに書かれていない能力の拡張 — 名前付き操作カタログへの**非冪等**な操作の追加、新しい常時接続チャネル、`recovery_exec_targets`(AR-027)の拡張 — は、要件段階でYoshinobuの判断を要する。
 
 ## 8. このPolicyが決めていないこと(意図的な保留)
 
@@ -168,3 +168,4 @@
 | 2026-08-02 | 本文に埋め込まれていた作成日・改訂注記・判断の引用を除去し、規則本文とIC番号だけを残す整理を行った(`docs/ai/reviews/norm_docs_rationale_removal_round3/`)。冒頭「状態:」行から作成日、IC-004からD4への根拠引用(`## 9. 参照`に同一ファイルが残る)、IC-007・IC-033から改訂日時と決定主体の注記を除去。許可・禁止・停止条件、IC番号はいずれも変更していない。IC番号の新設・退番はない |
 | 2026-08-25 | 冒頭「状態:」行のPolicy改訂権限の参照先を`docs/ai/roles/coordinator.md`(該当規定なし)から`docs/ai/policies/execution_boundary_policy.md`(EXEC-030)へ改めた。 |
 | 2026-12-15 | **IC-008に例外を1つ追加**(Yoshinobu決定)。worktree-syncの通知は障害記録を書かない。相関するSemaphoreジョブが無く、収集器が毎回 `collection_errors` で exit 2 になっていた(11-01以降45件中44件)。他の通知経路と収集器の判定は変えない。経緯は `docs/ai/memory/incidents/2026-09-01_incident-capture-exit2-recurrence.md`。IC番号の新設・退番はない |
+| 2026-12-20 | `reports/` 直下への書込禁止から、事実と合わない理由の文(「パッチ適用ゲートの入力がある」。適用可否は直前のre-dry-runで決まり、`reports/` のファイルはゲートの入力ではない)を外した。禁止そのものは変えていない。IC-026の「`recovery.io` allowlist」を、実在する`recovery_exec_targets`(AR-027)に改めた |

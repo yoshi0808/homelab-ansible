@@ -947,7 +947,7 @@ semaphore_schedules_catalog:
 
   - name: "SAFE:Proxmox backup restore verify"
     template: "SAFE: Proxmox backup restore verify"
-    cron: "30 18 28 * *"
+    cron: "0 20 28 * *"
     active: true
     task_params:
       environment: "{}"
