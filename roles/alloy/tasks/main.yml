@@ -64,6 +64,9 @@
       least 15 seconds of settle time, and a non-empty fatal journal pattern.
     quiet: true
 
+- name: Check Loki before any managed state changes
+  ansible.builtin.import_tasks: loki_preflight.yml
+
 - name: Render the candidate Alloy configuration without writing it
   ansible.builtin.set_fact:
     alloy_candidate_config: "{{ lookup('ansible.builtin.template', 'config.alloy.j2') }}"
@@ -568,28 +571,6 @@
   check_mode: false
   when: not ansible_check_mode or alloy_binary_before.stat.exists
 
-- name: Inspect Promtail rollback service
-  ansible.builtin.command:
-    argv:
-      - /usr/bin/systemctl
-      - show
-      - "{{ alloy_promtail_service_name }}.service"
-      - --property=LoadState
-      - --property=ActiveState
-      - --property=UnitFileState
-  register: alloy_promtail_service_properties
-  changed_when: false
-  check_mode: false
-
-- name: Require Promtail to remain available for rollback
-  ansible.builtin.assert:
-    that:
-      - "'LoadState=loaded' in alloy_promtail_service_properties.stdout"
-    fail_msg: >-
-      Promtail service is not loaded. Phase 1 keeps the package/service
-      available so a failed Alloy cutover can restore it.
-    quiet: true
-
 - name: Require the expected apt service contract before cutover
   ansible.builtin.assert:
     that:
@@ -701,17 +682,11 @@
          else 'started' }}
   when: not ansible_check_mode
 
-- name: Cut over from Promtail to Alloy
+- name: Start and verify Alloy
   when: not ansible_check_mode
   tags:
     - destructive
   block:
-    - name: Stop and disable Promtail before Alloy starts
-      ansible.builtin.systemd_service:
-        name: "{{ alloy_promtail_service_name }}"
-        state: stopped
-        enabled: false
-
     - name: Clear a previous Alloy start-limit failure before starting
       ansible.builtin.command:
         argv:
@@ -783,150 +758,20 @@
           Alloy did not remain active and ready with a clean component graph
           after {{ alloy_runtime_settle_seconds }} seconds. The previous Alloy
           configuration will be restored when a template backup is available;
-          otherwise Promtail will be restored.
+          otherwise the observed Alloy state will be reported.
         quiet: true
 
+    - name: Verify journal arrival in Loki
+      ansible.builtin.import_tasks: loki_arrival.yml
+
   rescue:
-    - name: Recover the previous Alloy runtime from the template backup
-      when: alloy_config_result.backup_file | default('', true) | length > 0
-      block:
-        - name: Restore the previous Alloy configuration
-          ansible.builtin.copy:
-            src: "{{ alloy_config_result.backup_file }}"
-            dest: "{{ alloy_config_path }}"
-            remote_src: true
-            owner: root
-            group: "{{ alloy_group }}"
-            mode: "0640"
+    - name: Recover and report the failed deployment
+      ansible.builtin.import_tasks: recover.yml
 
-        - name: Validate the restored Alloy configuration
-          ansible.builtin.command:
-            argv:
-              - "{{ alloy_binary_path }}"
-              - validate
-              - "{{ alloy_config_path }}"
-          changed_when: false
-
-        - name: Clear Alloy start-limit state before recovery
-          ansible.builtin.command:
-            argv:
-              - /usr/bin/systemctl
-              - reset-failed
-              - "{{ alloy_service_unit }}"
-          changed_when: false
-
-        - name: Record the restored Alloy verification epoch
-          ansible.builtin.command:
-            argv:
-              - /usr/bin/date
-              - "+%s"
-          register: alloy_recovery_started_epoch
-          changed_when: false
-
-        - name: Restart Alloy with the restored configuration
-          ansible.builtin.systemd_service:
-            name: "{{ alloy_service_name }}"
-            state: restarted
-            enabled: true
-            daemon_reload: true
-
-        - name: Allow the restored Alloy graph to settle
-          ansible.builtin.pause:
-            seconds: "{{ alloy_runtime_settle_seconds }}"
-
-        - name: Read restored Alloy active state
-          ansible.builtin.command:
-            argv:
-              - /usr/bin/systemctl
-              - is-active
-              - "{{ alloy_service_unit }}"
-          register: alloy_recovery_active
-          changed_when: false
-          failed_when: false
-
-        - name: Query the restored Alloy ready endpoint
-          ansible.builtin.uri:
-            url: "{{ alloy_ready_url }}"
-            method: GET
-            status_code: 200
-            return_content: true
-          register: alloy_recovery_ready
-          failed_when: false
-
-        - name: Read restored Alloy journal
-          ansible.builtin.command:
-            argv:
-              - /usr/bin/journalctl
-              - --unit
-              - "{{ alloy_service_unit }}"
-              - --since
-              - "@{{ alloy_recovery_started_epoch.stdout }}"
-              - --no-pager
-              - --output=cat
-          register: alloy_recovery_journal
-          changed_when: false
-          failed_when: false
-
-        - name: Require the restored Alloy runtime to be healthy
-          ansible.builtin.assert:
-            that:
-              - alloy_recovery_active.stdout == "active"
-              - alloy_recovery_ready.status | default(-1) == 200
-              - alloy_recovery_journal.rc == 0
-              - alloy_recovery_journal.stdout is not regex(alloy_runtime_fatal_log_pattern)
-            fail_msg: >-
-              The new and previous Alloy configurations both failed runtime
-              verification. Promtail will be restored as the final fallback.
-            quiet: true
-
-      rescue:
-        - name: Stop and disable Alloy after recovery failure
-          ansible.builtin.systemd_service:
-            name: "{{ alloy_service_name }}"
-            state: stopped
-            enabled: false
-          failed_when: false
-
-        - name: Restore Promtail after Alloy recovery failure
-          ansible.builtin.systemd_service:
-            name: "{{ alloy_promtail_service_name }}"
-            state: started
-            enabled: true
-
-        - name: Fail after restoring Promtail from recovery failure
-          ansible.builtin.fail:
-            msg: >-
-              The new Alloy runtime and its restored predecessor both failed.
-              Alloy is stopped/disabled and Promtail is started/enabled.
-
-    - name: Remove the consumed Alloy template backup after recovery
-      ansible.builtin.file:
-        path: "{{ alloy_config_result.backup_file }}"
-        state: absent
-      when: alloy_config_result.backup_file | default('', true) | length > 0
-
-    - name: Stop and disable Alloy when no template backup exists
-      ansible.builtin.systemd_service:
-        name: "{{ alloy_service_name }}"
-        state: stopped
-        enabled: false
-      failed_when: false
-      when: alloy_config_result.backup_file | default('', true) | length == 0
-
-    - name: Restore Promtail when no template backup exists
-      ansible.builtin.systemd_service:
-        name: "{{ alloy_promtail_service_name }}"
-        state: started
-        enabled: true
-      when: alloy_config_result.backup_file | default('', true) | length == 0
-
-    - name: Fail after restoring a healthy log collector
-      ansible.builtin.fail:
-        msg: >-
-          The new Alloy runtime failed verification. {{ 'The previous Alloy
-          configuration was restored and verified active/ready.' if
-          (alloy_config_result.backup_file | default('', true) | length > 0) else 'Alloy was stopped
-          and Promtail was restored to started/enabled.' }}
+# Temporary removal runs only after successful arrival (or as a check prediction).
+# Outside the recovery block: removal failure must not roll Alloy back.
+- name: Remove the retired collector
+  ansible.builtin.import_tasks: remove_promtail.yml
 
 - name: Remove the successful Alloy template backup
   ansible.builtin.file:

@@ -1,0 +1,37 @@
+---
+# tester-gate: safe-readonly -- localhost template lookup and assertions only.
+# Runner supplies baseline defaults/template extracted from HEAD into /tmp.
+- name: Compare Alloy rendering with the unchanged HEAD template
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Load baseline defaults
+      ansible.builtin.include_vars:
+        file: "{{ alloy_test_baseline_defaults }}"
+
+    - name: Render the HEAD configuration
+      ansible.builtin.set_fact:
+        alloy_test_before: "{{ lookup('ansible.builtin.template', alloy_test_baseline_template) }}"
+
+    - name: Load current defaults
+      ansible.builtin.include_vars:
+        file: ../defaults/main.yml
+
+    - name: Render the current configuration
+      ansible.builtin.set_fact:
+        alloy_test_after: "{{ lookup('ansible.builtin.template', '../templates/config.alloy.j2') }}"
+
+    - name: Compare the complete render after removing only the retired unit block
+      ansible.builtin.assert:
+        that:
+          - alloy_test_before is string
+          - alloy_test_after is string
+          - alloy_test_after | length > 0
+          - alloy_test_before | regex_replace(alloy_test_promtail_block_pattern, '') == alloy_test_after
+          - >-
+            alloy_test_before.count('drop_counter_reason = "observability_info_debug"') ==
+            alloy_test_after.count('drop_counter_reason = "observability_info_debug"') + 1
+        quiet: true
+      vars:
+        alloy_test_promtail_block_pattern: '(?ms)^  stage\.match \{\n    selector[^\n]*promtail\.service.*?^  \}\n\n'

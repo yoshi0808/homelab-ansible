@@ -1,0 +1,58 @@
+---
+- name: Preserve the deployment failure stage
+  ansible.builtin.set_fact:
+    alloy_deployment_failed_task: "{{ ansible_failed_task.name }}"
+    alloy_recovery_outcome: no template backup available
+    alloy_recovery_verified: false
+
+- name: Attempt recovery using only the previous Alloy configuration
+  when: alloy_config_result.backup_file | default('', true) | length > 0
+  block:
+    - name: Restore and verify the previous Alloy configuration
+      ansible.builtin.import_tasks: restore_previous.yml
+
+    - name: Record successful recovery
+      ansible.builtin.set_fact:
+        alloy_recovery_outcome: previous Alloy configuration restored and verified active/ready
+        alloy_recovery_verified: true
+
+    - name: Remove the consumed Alloy template backup after recovery
+      ansible.builtin.file:
+        path: "{{ alloy_config_result.backup_file }}"
+        state: absent
+
+  rescue:
+    - name: Preserve the recovery failure stage
+      ansible.builtin.set_fact:
+        alloy_recovery_outcome: >-
+          {{ 'previous Alloy configuration restored and verified active/ready; backup cleanup failed at '
+             if alloy_recovery_verified | bool else 'recovery failed at ' }}{{ ansible_failed_task.name }}:
+          {{ ansible_failed_result.msg | default('no message') }}
+
+# Even copy/validate/restart failures need a fresh observation. Never infer
+# that the previous configuration was unhealthy from a failed restore operation.
+- name: Observe Alloy active state after the recovery attempt
+  ansible.builtin.command:
+    argv: [/usr/bin/systemctl, is-active, "{{ alloy_service_unit }}"]
+  register: alloy_failure_active
+  changed_when: false
+  failed_when: false
+
+- name: Observe Alloy readiness after the recovery attempt
+  ansible.builtin.uri:
+    url: "{{ alloy_ready_url }}"
+    status_code: 200
+    timeout: "{{ alloy_loki_http_timeout_seconds }}"
+  register: alloy_failure_ready
+  failed_when: false
+
+- name: Fail the deployment after reporting recovery and observed state
+  ansible.builtin.fail:
+    msg: >-
+      Alloy deployment failed at {{ alloy_deployment_failed_task }};
+      {{ alloy_recovery_outcome }}.
+      Observed active={{ alloy_failure_active.stdout | default('unknown', true) }}
+      (rc={{ alloy_failure_active.rc | default('unknown') }}),
+      ready={{ alloy_failure_ready.status | default('unknown') }}.
+      No additional stop or disable was performed. Inspect resource health
+      before deciding whether operational intervention is necessary.

@@ -12,12 +12,11 @@
 # Flow: resolve sender names and deploy/validate separate rsyslog routing;
 # configure rotation; verify the existing Grafana apt repo and source-file
 # permissions; install Alloy without package auto-start; validate and deploy
-# /etc/alloy/config.alloy; then restart Alloy when required. The original
-# cutover rescue continues to restore Promtail if an Alloy start fails.
+# /etc/alloy/config.alloy; then restart Alloy when required and verify journal
+# arrival in Loki. Failure restores the previous Alloy configuration if available.
 #
-# Important: Promtail positions are not imported. New Alloy file readers use
-# tail_from_end=true to avoid a full replay; a small cutover gap/overlap is an
-# accepted Phase 1 tradeoff. Promtail remains installed for rollback.
+# Important: File readers use the source-specific tail start settings; a small
+# cutover gap/overlap is accepted.
 #
 # Pre-deploy verification and Phase 2 manual pve procedure:
 # docs/ai/reviews/promtail_to_alloy/2026-07-17_009_implement.md
@@ -26,7 +25,7 @@
 # config is always rendered/contract-checked. On a fresh host, package-owned
 # user/path validation waits for APPLY because --check does not create them;
 # once installed, file/template changes use native check mode. The actual
-# Promtail stop+disable and Alloy enable+start block is skipped under --check
+# Alloy enable+start and arrival block is skipped under --check
 # and tagged destructive. APPLY performs a production log-agent cutover and
 # requires Yoshinobu's explicit decision. pve-side rsyslog remains manual and
 # is never changed by this playbook. ansy/quory/authy sender configuration is

@@ -1,0 +1,51 @@
+---
+- name: Initialize the optional positions discovery
+  ansible.builtin.set_fact:
+    alloy_retired_positions_path: ""
+    alloy_retired_positions_note: positions has no target (configuration absent or unreadable)
+
+# Slurp failure (including missing configuration) is explicitly optional here.
+# Never expose the old configuration in job output.
+- name: Read retired Promtail configuration before purge
+  ansible.builtin.slurp:
+    src: /etc/promtail/config.yml
+  register: alloy_retired_config
+  failed_when: false
+  no_log: true
+
+- name: Extract positions from the retired configuration
+  when: alloy_retired_config.content is defined
+  block:
+    - name: Parse the retired configuration
+      ansible.builtin.set_fact:
+        alloy_retired_config_data: "{{ alloy_retired_config.content | b64decode | from_yaml }}"
+      no_log: true
+
+    - name: Read the configured positions filename
+      ansible.builtin.set_fact:
+        alloy_retired_positions_path: "{{ alloy_retired_config_data.positions.filename | default('', true) }}"
+      no_log: true
+
+    - name: Require an absolute positions filename when present
+      ansible.builtin.assert:
+        that:
+          - alloy_retired_positions_path is string
+          - alloy_retired_positions_path | length == 0 or alloy_retired_positions_path is match('^/')
+        quiet: true
+      no_log: true
+
+    - name: Record the positions discovery outcome
+      ansible.builtin.set_fact:
+        alloy_retired_positions_note: >-
+          {{ 'positions file discovered' if alloy_retired_positions_path | length > 0
+             else 'positions has no target (filename key absent)' }}
+
+  rescue:
+    - name: Record unavailable positions information
+      ansible.builtin.set_fact:
+        alloy_retired_positions_path: ""
+        alloy_retired_positions_note: positions has no target (configuration cannot be parsed or filename invalid)
+
+- name: Report optional positions discovery
+  ansible.builtin.debug:
+    msg: "{{ alloy_retired_positions_note }}"

@@ -1,0 +1,88 @@
+---
+- name: Restore the previous Alloy configuration
+  ansible.builtin.copy:
+    src: "{{ alloy_config_result.backup_file }}"
+    dest: "{{ alloy_config_path }}"
+    remote_src: true
+    owner: root
+    group: "{{ alloy_group }}"
+    mode: "0640"
+
+- name: Validate the restored Alloy configuration
+  ansible.builtin.command:
+    argv:
+      - "{{ alloy_binary_path }}"
+      - validate
+      - "{{ alloy_config_path }}"
+  changed_when: false
+
+- name: Clear Alloy start-limit state before recovery
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/systemctl
+      - reset-failed
+      - "{{ alloy_service_unit }}"
+  changed_when: false
+
+- name: Record the restored Alloy verification epoch
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/date
+      - "+%s"
+  register: alloy_recovery_started_epoch
+  changed_when: false
+
+- name: Restart Alloy with the restored configuration
+  ansible.builtin.systemd_service:
+    name: "{{ alloy_service_name }}"
+    state: restarted
+    enabled: true
+    daemon_reload: true
+
+- name: Allow the restored Alloy graph to settle
+  ansible.builtin.pause:
+    seconds: "{{ alloy_runtime_settle_seconds }}"
+
+- name: Read restored Alloy active state
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/systemctl
+      - is-active
+      - "{{ alloy_service_unit }}"
+  register: alloy_recovery_active
+  changed_when: false
+  failed_when: false
+
+- name: Query the restored Alloy ready endpoint
+  ansible.builtin.uri:
+    url: "{{ alloy_ready_url }}"
+    method: GET
+    status_code: 200
+    return_content: true
+  register: alloy_recovery_ready
+  failed_when: false
+
+- name: Read restored Alloy journal
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/journalctl
+      - --unit
+      - "{{ alloy_service_unit }}"
+      - --since
+      - "@{{ alloy_recovery_started_epoch.stdout }}"
+      - --no-pager
+      - --output=cat
+  register: alloy_recovery_journal
+  changed_when: false
+  failed_when: false
+
+- name: Require the restored Alloy runtime to be healthy
+  ansible.builtin.assert:
+    that:
+      - alloy_recovery_active.stdout == "active"
+      - alloy_recovery_ready.status | default(-1) == 200
+      - alloy_recovery_journal.rc == 0
+      - alloy_recovery_journal.stdout is not regex(alloy_runtime_fatal_log_pattern)
+    fail_msg: >-
+      The restored Alloy configuration failed runtime verification.
+    quiet: true

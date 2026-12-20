@@ -1,0 +1,51 @@
+---
+- name: Validate Loki polling bounds
+  ansible.builtin.assert:
+    that:
+      - alloy_loki_query_interval_seconds | int > 0
+      - alloy_loki_query_attempts | int > 0
+      - alloy_loki_http_timeout_seconds | int > 0
+    quiet: true
+
+- name: Generate a unique deployment marker
+  ansible.builtin.command:
+    argv: [/usr/bin/cat, /proc/sys/kernel/random/uuid]
+  register: alloy_arrival_uuid
+  changed_when: false
+
+- name: Record the journal arrival marker
+  ansible.builtin.set_fact:
+    alloy_arrival_marker: "alloy-loki-arrival-{{ alloy_arrival_uuid.stdout | trim }}"
+
+- name: Write the deployment marker to the journal at warning priority
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/logger
+      - --priority
+      - user.warning
+      - --tag
+      - alloy-loki-arrival
+      - --
+      - "{{ alloy_arrival_marker }}"
+  vars:
+    ansible_no_target_syslog: true
+  changed_when: true
+
+- name: Require the actual marker line in Loki journal streams
+  ansible.builtin.uri:
+    url: >-
+      {{ alloy_loki_query_url }}?{{ {'query': '{job="ubuntu-nodes", host="monnie"} |= ' ~ (alloy_arrival_marker | to_json),
+      'start': alloy_runtime_started_epoch.stdout ~ '000000000', 'direction': 'forward', 'limit': '100'} | urlencode }}
+    method: GET
+    status_code: 200
+    return_content: true
+    timeout: "{{ alloy_loki_http_timeout_seconds }}"
+    use_proxy: false
+  vars:
+    ansible_no_target_syslog: true
+  register: alloy_arrival_response
+  until: >-
+    alloy_arrival_response.status | default(-1) == 200 and
+    (alloy_arrival_response.json | default({}) | alloy_loki_has_marker(alloy_arrival_marker))
+  retries: "{{ (alloy_loki_query_attempts | int) - 1 }}"
+  delay: "{{ alloy_loki_query_interval_seconds }}"

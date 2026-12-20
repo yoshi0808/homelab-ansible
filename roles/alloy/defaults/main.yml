@@ -54,8 +54,7 @@ alloy_remote_syslog_destinations:
   sophos_fw: /var/log/sophos-fw.log
   ubuntu_nodes: /var/log/ubuntu-nodes.log
 
-# Promtail positions are intentionally not imported. Existing UniFi sources
-# start at EOF to avoid a full replay; optional empty sources start at BOF so
+# Existing UniFi sources start at EOF to avoid a full replay; optional empty sources start at BOF so
 # the first line that creates each file is retained.
 alloy_file_sources:
   - name: unifi
@@ -121,7 +120,6 @@ alloy_observability_journal_drop_units:
   - alloy.service
   - grafana-server.service
   - prometheus.service
-  - promtail.service
 
 alloy_journal_sources:
   - name: system
@@ -134,10 +132,17 @@ alloy_journal_sources:
     source_priority_label: __journal_priority
     drop_info_debug_units: "{{ alloy_observability_journal_drop_units }}"
 
-alloy_promtail_service_name: promtail
 alloy_ready_url: http://localhost:12345/-/ready
 alloy_runtime_settle_seconds: 15
 alloy_runtime_fatal_log_pattern: >-
   (?i)(invalid selector syntax|invalid char escape|failed to create source,
   skipping|could not perform the initial load successfully|failed to evaluate
   config|component[^\n]*(unhealthy|failed))
+
+# Requests run on the managed host, alongside Loki. Twelve attempts with five
+# seconds between attempts; each HTTP request is separately bounded.
+alloy_loki_ready_url: http://localhost:3100/ready
+alloy_loki_query_url: http://localhost:3100/loki/api/v1/query_range
+alloy_loki_query_interval_seconds: 5
+alloy_loki_query_attempts: 12
+alloy_loki_http_timeout_seconds: 2

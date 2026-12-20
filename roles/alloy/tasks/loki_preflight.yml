@@ -1,0 +1,9 @@
+---
+- name: Require Loki ready before changing managed state
+  ansible.builtin.uri:
+    url: "{{ alloy_loki_ready_url }}"
+    method: GET
+    status_code: 200
+    timeout: "{{ alloy_loki_http_timeout_seconds }}"
+    use_proxy: false
+  check_mode: false

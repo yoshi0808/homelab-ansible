@@ -1,0 +1,59 @@
+---
+# 受入後に消す一度きりのtask。See alloy_loki_arrival_check plan §3.
+# Keep outside the Alloy recovery block; removal failure fails the job only.
+- name: Discover the retired collector positions before purge
+  ansible.builtin.import_tasks: discover_promtail_positions.yml
+
+- name: Inspect the retired Promtail unit
+  ansible.builtin.command:
+    argv: [/usr/bin/systemctl, show, promtail.service, --property=LoadState, --value]
+  register: alloy_retired_unit
+  changed_when: false
+  check_mode: false
+  failed_when: >-
+    alloy_retired_unit.stdout | trim not in ['loaded', 'masked', 'not-found'] or
+    (alloy_retired_unit.rc != 0 and alloy_retired_unit.stdout | trim != 'not-found')
+
+- name: Stop and disable the retired Promtail unit when present
+  ansible.builtin.systemd_service:
+    name: promtail.service
+    state: stopped
+    enabled: false
+  when:
+    - not ansible_check_mode
+    - alloy_retired_unit.stdout | trim != 'not-found'
+
+- name: Inspect the discovered positions file
+  ansible.builtin.stat:
+    path: "{{ alloy_retired_positions_path }}"
+    follow: false
+  register: alloy_retired_positions_stat
+  when: alloy_retired_positions_path | length > 0
+
+- name: Require the discovered positions target to be a file
+  ansible.builtin.assert:
+    that:
+      - >-
+        not alloy_retired_positions_stat.stat.exists or
+        alloy_retired_positions_stat.stat.isreg | default(false) or
+        alloy_retired_positions_stat.stat.islnk | default(false)
+    fail_msg: Discovered positions target is not a file; refusing directory removal.
+    quiet: true
+  when: alloy_retired_positions_path | length > 0
+
+- name: Remove only the discovered positions file
+  ansible.builtin.file:
+    path: "{{ alloy_retired_positions_path }}"
+    state: absent
+  when: alloy_retired_positions_path | length > 0
+
+- name: Remove the retired Promtail package
+  ansible.builtin.apt:
+    name: promtail
+    state: absent
+    purge: true
+
+- name: Remove residual Promtail configuration directory
+  ansible.builtin.file:
+    path: /etc/promtail
+    state: absent

@@ -69,7 +69,7 @@ UniFiネットワーク機器はmetrics系統にも現れるが、metricsは機�
 collection pathはLokiへ至る一本に統一し、目的別の別collection pipelineを建てない。
 
 <!-- LOG-005 -->
-log agentはGrafana Alloyに統一し、EOLのPromtailを現行agentとして扱わない。
+log agentはGrafana Alloyに統一する。
 
 <!-- LOG-006 -->
 syslogだけを送信できるapplianceはmonnieのaggregation pointへ送る。
@@ -202,10 +202,10 @@ Alloy major update疑いはmonthly apt判断でhuman reviewへ上げる。
 sender nameはdeployment時にresolveし、配置済みallowlistがDNSを自動再解決する前提を置かない。
 
 <!-- LOG-039 -->
-package / unit / user / storage / CLI contractとcandidate config validationが合格した場合だけPromtail停止とAlloy開始へ進む。
+package / unit / user / storage / CLI contractとcandidate config validationが合格した場合だけAlloyの開始へ進む。
 
 <!-- LOG-041 -->
-positionsはPromtailから移植せず、既存sourceと新規sourceで定義されたtail startを使い、cutover境界の小さなgap / overlapを受容する。
+各sourceは定義したtail startを使い、設定の切り替えの境界の小さなgap / overlapを受容する。
 
 <!-- LOG-042 -->
 Alloy activeだけを成功条件にせず、journal streamの実dataがLokiへ到達することを確認する。
@@ -221,15 +221,15 @@ existing UniFi rsyslog configurationを変更せず、追加sourceは別configur
 <!-- LOG-038 -->
 sender addressが変わった場合はsetup入口を再実行してallowlistを更新する。
 
-receiver cutoverは次の順序を維持する。
+Alloyの配備は次の順序を維持する。
 
-1. package auto-startを抑止する。
-2. runtime contractとcandidate configurationを検証する。
-3. 合格時だけPromtailをstop / disableする。
-4. Alloyをstartしてactive、ready、runtime log、real streamを検証する。
+1. Lokiが応答することを確かめ、応答しなければ何も変えずに止める。
+2. package auto-startを抑止する。
+3. runtime contractとcandidate configurationを検証する。
+4. Alloyをstartしてactive、ready、runtime log、Lokiへの実到達(LOG-042)を検証する。
 
 <!-- LOG-040 -->
-Alloy startまたはruntime validationに失敗した場合はPromtailをrestoreし、Promtail package / config / positionsをrollback用に維持する。
+Alloy startまたはruntime validation(Lokiへの実到達を含む)に失敗した場合は、前のAlloy設定へ戻し、配備を失敗とする。前の設定でも確かめに通らない場合と、前の設定が無い場合は、Alloyの停止を追加で行わずに配備を失敗とし、観測した状態を残す。
 
 <!-- LOG-043 -->
 production cutover等の変更前にはmonnieのautonomous recoveryをmuteし、終了後の確認と解除は既存Operations Contextに従う。
@@ -356,6 +356,7 @@ log-based Slack alertはlabels / alert rulesをcollection plane上へ載せるPh
 | **v4.1** | **2026-08-02** | 本文に埋め込まれていた改訂注記・実測日付・判断の引用(Yoshinobu判断の逐語引用)・時点履歴の個別条項を除去し、規則本文とLOG番号だけを残す整理を行った(`docs/ai/reviews/norm_docs_rationale_removal_round3/`)。LOG-073の退番記録(本文にあった「退番(2026-07-30、v4.0)。再利用しない。」段落)を本節へ移し確定。**退番: LOG-073(再利用しない)**。内容は上記v4.0行のとおり。「時点履歴を現行契約に昇格させない」節のLOG-045 / LOG-046(Phase 2の時点別状態を個別に名指しする条項)をLOG-044の一般規則(「特定時点のPhase完了状態や実装状況は時点履歴として保持し、現行のnotification contractや許可条件として固定しない」)へ統合。**退番: LOG-045 / LOG-046(再利用しない)**。LOG-061は`../reviews/policy_standardization/2026-07-25_021_investigation_remaining_policies_rewrite.md`への保存先指定を含むため本文にそのまま残した。既存の許可・禁止・停止条件の内容、他のLOG番号は変更していない |
 | v4.2 | 2026-12-13 | 週次ダイジェストの送信先をSlack `#info` から `#syslog` へ変更したことを§1の表(LOG-063)へ反映。LOG番号の新設・退番はない |
 | v4.3 | 2026-12-20 | LOG-068の表で`monnie`のLokiのjobを実装どおり`ubuntu-nodes`に改めた(「system stream」はAlloy componentの名前で、LOG-021の記述は残す)。LOG-047の「通知は未実装」を「検知(alert)は未実装」に改め、週次ダイジェストが定期通知として実装済みであることと両立させた。LOG番号の新設・退番はない |
+| v4.4 | 2026-12-20 | LOG-040を改め、Alloyの配備の失敗時の戻し先を前のAlloy設定だけにした(Promtailは使わないプロダクトとしてYoshinobuが決定)。LOG-005・LOG-039・LOG-041と§5の配備の順序からPromtailの記載を外し、順序にLokiの応答確認と実到達の検証を加えた。LOG番号の新設・退番はない。案件記録: `docs/ai/reviews/alloy_loki_arrival_check/` |
 | v1.0 | 2026-07-16 | PromtailからAlloyへのPhase 1移行を契機にPolicyを新設 |
 | v2.0 | 2026-07-17 | remote syslog funnelと4-value severity contractを追加 |
 | v2.1 | 2026-07-18 | Ubuntu sources、self-noise suppression、message-only body、dashboard defaultsを更新 |
