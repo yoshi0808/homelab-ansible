@@ -46,6 +46,7 @@
     _brv_backup_volid: ""
     _brv_agent_expected: "{{ verify_agent_expected | bool }}"
 
+# Report I/O is best-effort; keep this outside the verification rescue block.
 - name: Ensure report directory exists
   ansible.builtin.file:
     path: "{{ verify_report_dir }}"
@@ -53,6 +54,8 @@
     mode: "0755"
   delegate_to: localhost
   become: false
+  register: _brv_report_dir_result
+  ignore_errors: true
 
 # =============================================================================
 # Main lifecycle
@@ -63,7 +66,7 @@
     # Phase -1: Minimal cluster-wide lock (best-effort guard against a double
     # start). Concurrent runs are forbidden by operation, not by code:
     #   - monthly run: single scheduled run from quory at a fixed time
-    #   - manual run (ansy): a human ensures it does not overlap the monthly run
+    #   - manual run (quory): a human ensures it does not overlap the monthly run
     # This lock is only a convenience guard, NOT a full distributed mutex (3-way
     # agreement, see proxmox_backup_restore_verify_policy.md). It uses Proxmox's
     # official pmxcfs lock: an ATOMIC mkdir under /etc/pve/priv/lock/ that fails

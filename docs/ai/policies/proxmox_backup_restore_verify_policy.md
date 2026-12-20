@@ -62,7 +62,7 @@ monthlyは`quory`から固定時刻のsingle scheduleで実行する。
 ### 対象とbackupの選定
 
 <!-- BRV-005 -->
-restore nodeは対象VMの`prefer<node>` tagで決定し、決定できなければ停止する。
+restore nodeは対象VMの`prefer<node>` tagで決定する。proxmoxの候補nodeに一致する`prefer<node>` tagが無ければ(tagが無い、または未知のnodeを指す)停止する。preferred nodeが到達不能なら、到達できる別のnodeへ復元して続け、代替であることを通知に載せる。
 
 <!-- BRV-007 -->
 backup storageが未指定の場合は、NFS typeかつcontentにbackupを含むstorageを自動検出する。
@@ -89,7 +89,7 @@ monthly rotationでは`verify` tagを持つQEMU VMだけを列挙する。
 manual指定対象が存在しなければ停止する。
 
 <!-- BRV-019 -->
-restore nodeを対象VMの`prefer<node>` tagから決定できなければ停止する。
+proxmoxの候補nodeに一致する`prefer<node>` tagが無ければ停止する。preferred nodeが到達不能な場合はBRV-005のとおり代替nodeへ復元する。
 
 <!-- BRV-020 -->
 本番VM configのagentが`1`または`enabled=1`を含む場合だけagent期待とし、それ以外をagent無しとする。
@@ -302,3 +302,4 @@ destroy対象が構造的に専用固定restore VMIDへ限定されることを�
 | 2026-07-24 | 標準8節へ再編。環境事実とcross-file実装契約をContextへ分離し、専用restore VMIDの数値実値をPolicyから除去 |
 | 2026-07-26 | Yoshinobuの再点検を反映。BRV-011を`tester_mode`廃止後の実態(risk-accepted分類はYoshinobu判断済み・monthly実行に個別の実行判断は不要)に合わせて改訂。rotationの目的(年間均等化)をBRV-084として明記。core.mdと重複するBRV-070(IP literal禁止)を削除 |
 | 2026-08-02 | 本文に埋め込まれていた判断日付(BRV-011「Yoshinobuが判断済み(2026-07-06)」)を除去し、規則本文とBRV番号だけを残す整理を行った(`docs/ai/reviews/norm_docs_rationale_removal_round3/`)。許可・禁止・停止条件、BRV番号はいずれも変更していない。BRV番号の新設・退番はない |
+| 2026-12-20 | BRV-005・BRV-019を実装に合わせ、preferred nodeが到達不能なときは到達できる別のnodeへ復元して続け、代替であることを通知に載せると定めた(停止はproxmoxの候補nodeに一致する`prefer<node>` tagが無いときだけ)。Yoshinobu決定。案件記録: `docs/ai/reviews/proxmox_audit_remainder/` |

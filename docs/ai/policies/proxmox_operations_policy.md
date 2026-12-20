@@ -137,7 +137,7 @@ dry-runは次の順でStatusを決める。
 ### 3.3 evacuate
 
 <!-- SB-026 -->
-evacuateはdestination nodeとtarget nodeのhealthcheckがともにOKで、targetが許可nodeである場合だけ開始する。non-HA migration失敗またはmaintenance mode有効化timeoutで停止する。
+evacuateはdestination nodeとtarget nodeのhealthcheckがともにOKで、targetが許可nodeである場合だけ開始する。non-HA migration失敗、maintenance mode有効化timeout、またはHA guestの退避待ちのtimeoutで停止する。
 
 <!-- SB-087 -->
 `target_node`はpve1またはpve2だけを許可する。`destination_node`は反対側nodeとして自動決定し、外部から指定させない。
@@ -168,7 +168,7 @@ control node、healthcheck、Status、evacuate、apply、node復帰、post-healt
 restoreはhome tagの対象だけを戻す。non-HA migration失敗、maintenance mode解除timeout、HA guest復帰timeout、post-restore healthcheck NGのいずれかで停止する。
 
 <!-- SB-035 -->
-`MAINTENANCE_REQUIRED`のうちremoveを伴うものは人間のmaintenance判断、`MAJOR_UPGRADE_DETECTED`は別project、`BLOCKED`はContingency Planへ移し、これらを通常自動flowで処理しない(removeを伴わないものはSB-003/SB-027に従う)。
+`MAINTENANCE_REQUIRED`のうちremoveを伴うものは人間のmaintenance判断、`MAJOR_UPGRADE_DETECTED`は別project、`BLOCKED`はSB-040のとおり適用せず、これらを通常自動flowで処理しない(removeを伴わないものはSB-003/SB-027に従う)。
 
 ## 4. 判断軸
 
@@ -227,7 +227,7 @@ local user必須、特定機能有効時だけ、DoSだけ、XSSだけ、物理a
 `MAINTENANCE_REQUIRED`のうちremoveを伴わないものは自動適用する(SB-003/SB-027)。removeを伴う`MAINTENANCE_REQUIRED`は引き続き自動適用も部分適用もせず、毎週dry-runで再評価し、保留期間に固定上限を設けない。人間がmaintenance枠を確保してpve2から手動実施するか判断する。
 
 <!-- SB-040 -->
-`BLOCKED`は両nodeへの適用と部分適用を禁止し、自動apply timerを停止し、復旧・回避・再構成routeへ移す。復帰条件を満たすまでapplyを禁止する。
+`BLOCKED`は両nodeへの適用と部分適用を禁止する。その回は適用せずに失敗として通知し、自動apply timerは止めない(次回のdry-runで再評価する)。復帰条件を満たすまでapplyを禁止する。
 
 <!-- SB-041 -->
 次のいずれかに該当する場合は`MAJOR_UPGRADE_DETECTED`とする。
@@ -309,7 +309,7 @@ control node条件別の詳細手順は[Operations Context](../context/operation
 guestはtagにより分類する。`prefer<node名>`があり`hacritical`がないguestはnon-HAとして明示migrationする。`hacritical`があるguestはHA管理としてmaintenance modeで退避し、復帰時は明示relocateする。tagなしguestは明示migration対象にしない。
 
 <!-- SB-091 -->
-退避完了後、対象nodeにrunning状態のguestを残さない。tagの有無や分類に関わらず、残存するrunning guestは強制停止する。これはtagなしguest向けの個別処理ではなく、migration失敗やHA退避漏れも捕捉する終端不変条件である。
+退避の各段が成功した後、対象nodeにrunning状態のguestを残さない。tagの有無や分類に関わらず、残存するrunning guest(tagなしguest等)は強制停止する。migration失敗とHA guestの退避待ちのtimeoutはSB-026のとおり停止とし、強制停止へ進まない。
 
 <!-- SB-015 -->
 pve2 apply前にdestination nodeとpve2のhealthcheck OK、guest分類・退避完了、pve2がapply / reboot可能という全条件を満たす。
@@ -332,7 +332,7 @@ removeを伴う`MAINTENANCE_REQUIRED`の週は自動・部分適用せず、毎�
 ### 5.2 BLOCKEDからの復帰
 
 <!-- SB-060 -->
-`BLOCKED`ではtimerを止め、apply playbookを禁止し、両nodeへ適用しない。Sophos稼働nodeを固定して不要な移動をせず、pve1の安定を最優先する。
+`BLOCKED`ではapply playbookを禁止し、両nodeへ適用しない。Sophos稼働nodeを固定して不要な移動をせず、pve1の安定を最優先する。
 
 <!-- SB-061 -->
 simulation失敗時は通常flowを停止してrepository / apt sourceを修正し、dry-runが`PATCH_READY`または`MAINTENANCE_REQUIRED`へ戻るまでapplyしない。
@@ -375,7 +375,7 @@ Sophos停止によるnetwork影響を許容できる時間帯だけpatchし、�
 - 成功通知: 各nodeのapply・post-healthcheck、reboot要否、更新package、必要最小限のchangelog要約を含める。
 - pve2停止通知: 停止理由、pve1へ進んでいないこと、対応要否、失敗taskまたはhealthcheck、report pathを含める。
 - `MAINTENANCE_REQUIRED`: Status、Urgency、理由、重要component、remove / install / upgrade関係、changelog要約、Roadmap要否、推奨action、分類結果を含める。
-- `BLOCKED`: 適用禁止、timer停止、両node未適用、選択したcontingency route、復帰条件を含める。
+- `BLOCKED`: 適用禁止、両node未適用、理由を含める。
 
 changelog全文はreportへ保存し、通知本文には要約だけを載せる。
 
@@ -430,6 +430,7 @@ Sophos Firewall VMのHA relocateはstop → migrate → startであり、VM再�
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-20 | SB-035・SB-040・SB-060・SB-070を実装に合わせ、`BLOCKED`で自動apply timerを止めないこと(その回は適用せず失敗として通知し、次回のdry-runで再評価する)と、`BLOCKED`の通知項目(適用禁止・両node未適用・理由)を定めた。SB-026に停止事象としてHA guestの退避待ちのtimeoutを加え、SB-091の強制停止を退避の各段が成功した後の残りに限った(migration失敗等はSB-026の停止)。いずれも2026-09-27の合意(実装せずPolicyを実態へ合わせる)をYoshinobuが2026-12-20に確認したもの。案件記録: `docs/ai/reviews/proxmox_audit_remainder/` |
 | 2026-12-20 | SB-025の判定の並びで、置換先のない重要removeの`BLOCKED`を`MAJOR_UPGRADE_DETECTED`より前に置いた(2026-09-26 Yoshinobu承認済みの実装の順序。MAJORを先にすると確認文字列で手動適用でき、SB-062が破れる)。SB-041の閾値の記述に、2026-09-20に承認されたweekly fullの見送り判定(退避の前にapply段の閾値で見込みを判定する)を書き足した |
 | 2026-11-28 | SB-100を新設し、週次パッチの古いkernel削除をSB-004(無人のremoveを自動適用しない)の例外として許可した(Yoshinobu承認、`docs/ai/reviews/proxmox_old_kernel_cleanup/`)。対象はkernel更新で再起動しpost-healthcheckが`OK`のnodeに限り、`proxmox-boot-tool`が起動用に選んだ版と実行中の版を残す。他の許可・禁止・停止条件は変更していない |
 | 2026-11-14 | SB-020の`proxmox_running_versions.yml`行を、対象hostへquory / authy / monnieを加え、収集項目(package版・再起動待ち・直近apply補助情報)を足した内容へ改めた(Yoshinobu承認)。read-only収集と固定Notionページの上書きだけを行う点は変えていない。pve1・pve2両方の不達を非0とする条件は従来の「全系の到達不能」と同じで、Ubuntu hostの到達不能は継続として扱う分類を新たに加えた |

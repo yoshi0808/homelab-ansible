@@ -17,10 +17,9 @@
       selectattr('last_sync_epoch', 'lt', _thresh_repl_warning | int) |
       map(attribute='job_id') | list }}"
 
-- name: Find degraded or faulted ZFS pools
+- name: Find ZFS pools that are not ONLINE
   ansible.builtin.set_fact:
-    _zfs_bad_pools: "{{ (proxmox_health.zfs.pools | selectattr('state', 'equalto', 'DEGRADED') | list) +
-                        (proxmox_health.zfs.pools | selectattr('state', 'equalto', 'FAULTED') | list) }}"
+    _zfs_bad_pools: "{{ proxmox_health.zfs.pools | rejectattr('state', 'equalto', 'ONLINE') | list }}"
 
 - name: Classify criticals and warnings
   ansible.builtin.set_fact:
@@ -29,7 +28,7 @@
              else ['cluster has no quorum (quorate=' + proxmox_health.cluster.quorate + ')'])
       + ([] if proxmox_health.zfs.collection_ok
              else ['zpool status collection failed - ZFS state unknown'])
-      + (_zfs_bad_pools | map(attribute='name') | map('regex_replace', '^(.*)$', 'ZFS pool degraded/faulted: \\1') | list)
+      + (_zfs_bad_pools | map(attribute='name') | map('regex_replace', '^(.*)$', 'ZFS pool not ONLINE: \\1') | list)
       + ([] if proxmox_health.apt.check_ok
              else ['apt/dpkg broken: ' + (proxmox_health.apt.check_output | trim)])
       + ([] if proxmox_health.services.pve_cluster == 'active'

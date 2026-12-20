@@ -24,6 +24,10 @@
       - {id: zfs_collection, change: {zfs: {collection_ok: false}}, expected: true}
       - {id: zfs_degraded, change: {zfs: {pools: [{name: rpool, state: DEGRADED}]}}, expected: true}
       - {id: zfs_faulted, change: {zfs: {pools: [{name: rpool, state: FAULTED}]}}, expected: true}
+      - {id: zfs_unavail, change: {zfs: {pools: [{name: rpool, state: UNAVAIL}]}}, expected: true}
+      - {id: zfs_suspended, change: {zfs: {pools: [{name: rpool, state: SUSPENDED}]}}, expected: true}
+      - {id: zfs_offline, change: {zfs: {pools: [{name: rpool, state: OFFLINE}]}}, expected: true}
+      - {id: zfs_online, change: {zfs: {pools: [{name: rpool, state: ONLINE}]}}, expected: false}
       - {id: apt, change: {apt: {check_ok: false}}, expected: true}
       - {id: pve_cluster, change: {services: {pve_cluster: inactive}}, expected: true}
       - {id: corosync, change: {services: {corosync: inactive}}, expected: true}

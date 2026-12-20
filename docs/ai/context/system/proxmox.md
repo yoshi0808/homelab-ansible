@@ -64,7 +64,7 @@
 
 ## backup restore verificationの環境事実
 
-- monthly productionの制御点は`quory`、development / manual CLIの制御点は`ansy`である。
+- 制御点はmonthly・手動とも`quory`である(BRV-006。playbookが実行ホストを検査する)。
 - 検証対象とrestore nodeはProxmox側のVM tagを情報源とし、Ansible inventoryへ対象VMを固定列挙しない。
 - backup sourceはvzdump backupを提供するstorageである。明示指定がない場合に参照するstorage種別とcontent条件はcodeを正本とする。
 - restore先は検証専用storageと専用固定restore VMIDである。storage名と数値VM IDはvars / codeを正本とし、本Contextへ固定しない。

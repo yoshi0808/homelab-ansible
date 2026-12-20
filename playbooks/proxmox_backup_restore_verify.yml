@@ -11,7 +11,7 @@
 #   ansible-playbook -i inventories/homelab/hosts.yml \
 #     playbooks/proxmox_backup_restore_verify.yml
 #
-# Usage (manual / dev — bypass rotation, verify a specific VMID):
+# Usage (manual from quory — bypass rotation, verify a specific VMID):
 #   ansible-playbook -i inventories/homelab/hosts.yml \
 #     playbooks/proxmox_backup_restore_verify.yml -e target_vmid=101
 #
@@ -25,7 +25,8 @@
 # tester-gate: risk-accepted — この playbook に dry-run 区分はない。--check
 # を渡すと、変更を行う各play(Play 2 / Play 3)の pre_tasks に置かれた停止
 # assert(TS-030)により変更を一切行わずに停止する。--check なしの通常実行
-# では常に本実行する。
+# では常に本実行する。実行元はquoryに限り(BRV-006)、quory以外からは
+# --checkの有無にかかわらずPlay 1のpre_tasksで停止する。
 # tester-gate-condition2: playbookの存在意義そのものが「バックアップが本当にリストアできるかの実地検証」であり、実際にqmrestoreしない検証には意味がない。
 # 理由: 対象は常にVMID 999固定の使い捨てVM、本番VMは設定read-onlyのみ、NIC切断
 # 起動で隔離、always:で確実に999を破棄(所有者トークンで二重チェック)されるため、
@@ -48,6 +49,22 @@
   hosts: proxmox
   gather_facts: false
   become: false
+  pre_tasks:
+    - name: Get restore-verify controller hostname
+      ansible.builtin.command:
+        cmd: hostname -s
+      delegate_to: localhost
+      become: false
+      check_mode: false
+      changed_when: false
+      register: _brv_controller_hostname
+
+    - name: Require restore-verify to run from quory
+      ansible.builtin.assert:
+        that: _brv_controller_hostname.stdout | trim == 'quory'
+        fail_msg: "Restore-verify must run from quory, including manual runs."
+        quiet: true
+
   roles:
     - role: proxmox_exec_node
       vars:
