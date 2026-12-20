@@ -47,6 +47,8 @@ Yoshinobu表明(2026-07-30):
 
 **「閾値をXにしたら直近N日で何回発火していたか」を機器/port別に算出する。** Prometheusのrange queryをread-onlyで引く。
 
+**いまAIがPrometheusを引く手段は無い**(`monnie-investigate`の語彙にPrometheusの問い合わせが無い)。手段はAlloy Phase 3の着手時に用意する。Yoshinobuの手作業で埋めない(EXEC-053)。
+
 この根拠が移行前はどこにも存在しなかった。**ここがAIの担当分である** — データから機械的に出せる部分であり、人間の記憶に頼る必要がない。
 
 対象ホストは `monnie`(Prometheus)。**read-onlyの参照であり、Yoshinobuの確認を要さない**(`monnie`は保護対象ではなく、状態を変えない確認はどのホストへも承認不要。区分の正本は`docs/ai/policies/execution_boundary_policy.md` EXEC-010 / EXEC-040)。

@@ -117,7 +117,12 @@
 |---|---|---|
 | decoy inventory | 直接使える(承認不要) | 実ホストへ触れずに実行経路を通す |
 | **`ansy`のSemaphore** | **直接使える** | quoryとは別インスタンスで、**SSH鍵を持たずどのホストへも到達できずcloneもできない**。この無害さゆえに**APIの実挙動を本番へ触れずに確かめられる**。**鍵を再登録しない** — した瞬間にこの性質が失われる。素性と既知の落とし穴は `docs/ai/context/system/semaphore.md` |
-| **`sandbox` VM** | **AIからは起動できない** | 自律復旧ラダーの検証用target。probeの窓の開閉もfailover段のテンプレート起動もquory上の操作であり、ansyは到達手段を持たない。必要ならCoordinator経由でYoshinobuへ回す。前提は `docs/ai/context/system/autonomous-recovery.md`「検証用target」 |
+| **`sandbox` VM** | **AIからは起動できない** | 自律復旧ラダーの検証用target。probeの窓の開閉もfailover段のテンプレート起動もquory上の操作であり、ansyは到達手段を持たない。quoryのOperatorにもこれを行う手段は無く、必要なら手段を足す開発案件とする(EXEC-053)。前提は `docs/ai/context/system/autonomous-recovery.md`「検証用target」 |
+
+### 4.4 本番の管理作業の担い手
+
+<!-- EXEC-053 -->
+**Yoshinobuが担うのは判断と承認であり、定常の手作業を前提にしない。** 本番の管理上必要な作業(状態の確認、データの取得、実装済みのwrapperによる操作の起動)は、quoryのOperatorへ依頼する。Operatorが行えるのは`docs/ai/roles/operator.md`が定める実装済みの能力に限る。状態を変える操作の承認は、Operatorが実行の前にYoshinobuから得る(`docs/ai/roles/operator.md`)。Operatorに手段が無い作業は、Yoshinobuの手作業で埋めず、手段を足す開発案件として扱う。Yoshinobu自身が手で作業するのはトラブル対応に限る。確認画面での承認は判断であり、ここでいう手作業に当たらない。
 
 ## 5. ライフサイクル・処理フロー
 
@@ -148,6 +153,7 @@
 
 | 版 | 日付 | 内容 |
 |---|---|---|
+| v1.13 | 2026-12-20 | EXEC-053を新設した(Yoshinobu決定)。Yoshinobuは判断と承認を担い、本番の管理上必要な作業はquoryのOperatorへ依頼する。Operatorに手段が無ければ手段を足す開発案件とし、Yoshinobuの手作業はトラブル対応に限る。あわせてEXEC-052の`sandbox`行の「Coordinator経由でYoshinobuへ回す」を、Operatorにも手段が無いため「手段を足す開発案件とする」へ改めた。 |
 | v1.12 | 2026-12-13 | EXEC-060の例外へ、initramfsの作り直しと再起動(ADR-019)を足した(Yoshinobu決定)。Ubuntu月次applyと同じく、Operatorが確認画面での承認のあとで専用wrapperから1台ずつ起動する。ほかの本番実行の根拠は変えていない。EXEC番号の新設・退番はない。 |
 | v1.11 | 2026-12-12 | EXEC-060へ、Ubuntu月次applyはquoryのOperatorの確認画面でのYoshinobuの承認を根拠にOperatorが起動してよい、という例外を足した(Yoshinobu決定、ADR-018、UV-095)。ほかの本番実行の根拠は変えていない。EXEC番号の新設・退番はない。 |
 | v1.10 | 2026-10-05 | EXEC-003の `pve1` 行から「平日停止のため到達せず判定できていない」を除き、「毎年夏季については平日、pve1を停止する運用を行う場合があります。」へ改めた(Yoshinobu指示)。平日停止は夏季だけの運用であり、常に停止している前提の記述になっていた。判定(未確認)とEXEC番号は変えていない。 |

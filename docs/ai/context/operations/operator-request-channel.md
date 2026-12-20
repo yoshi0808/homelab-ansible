@@ -140,7 +140,7 @@ server setup templateにscheduleを登録しない。git pull・template登録�
 
 **channelを止める目的で、既存の鍵やauthorized_keysを消してはならない。** 既存の read-only 調査経路と共有しているため、消すと調査面ごと落ちる。
 
-停止はroot所有のconfigにあるchannel固有のスイッチで行う。**止まるのは追加したchannel操作だけで、既存の25本の read-only 調査は動き続ける。** 停止してもmessageは消えず、新規submit・新規outbound作成・ansyからの取得が止まるだけである。保全済みデータの削除は別の明示手順になる。
+停止はroot所有のconfigにあるchannel固有のスイッチで行う。**止まるのは追加したchannel操作だけで、既存の read-only 調査は動き続ける。** 停止してもmessageは消えず、新規submit・新規outbound作成・ansyからの取得が止まるだけである。保全済みデータの削除は別の明示手順になる。
 
 ## 8. 時刻同期が崩れると新規受付が止まる
 

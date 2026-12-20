@@ -53,7 +53,7 @@ account間の権限分離、token / keyの保持禁止、forced command要件は
 - **HAへ `state: ignored` で登録してあり、relocateを発行してもVMは動かない。** そのためprobeのtarget定義は `failover: false` とし、failover段は別テンプレート(`SANDBOX: Recovery ha failover (check)`、`--check`)で個別に検証する。
 - 標的が到達不能なまま起動しない。閾値到達のたびにラダーが発火し、flappingエスカレーションに至る。
 
-**AIからは窓を開けられない。** enable / disable も failover段のテンプレート起動も quory 上の操作であり、ansyはquoryへの到達手段を持たない(`docs/ai/core.md`「開発と本番の境界」)。検証にこの窓が要るときは、Coordinator経由でYoshinobuへ回す。
+**AIからは窓を開けられない。** enable / disable も failover段のテンプレート起動も quory 上の操作であり、ansyはquoryへの到達手段を持たない(`docs/ai/core.md`「開発と本番の境界」)。quoryのOperatorにもこれを行う手段は無い。検証にこの窓が要るときは、手段を足す開発案件として扱う(`docs/ai/policies/execution_boundary_policy.md` EXEC-053)。
 
 ## 依存関係
 

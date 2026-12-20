@@ -98,9 +98,9 @@ sha256sum roles/<role>/files/<script>              # repo側
 ssh quory-investigate "deployed-hash <name>"       # quory側
 ```
 
-対応表にあるのは `recovery-probe` / `incident-capture-collector` / `incident-investigate` / `recovery-push-dispatch` / `reports-helper` / `bundle-helper` / `semaphore-query` / `worktree-sync` / `investigate-dispatch-quory` の9件。**ここに無いものは、この手段では確かめられない。**
+対応表の正本は、quory側dispatch(`roles/dev_investigate/files/recovery-investigate-dispatch-quory.sh`)の `deployed-hash` のcaseである。**そこに無いものは、この手段では確かめられない。**
 
-**`worktree-sync` だけ意味が違う。** これは `template` 配備物なのでrepo側に期待値が無く、**sha256を突き合わせる相手がいない**。分かるのは「前回見たときから変わったか」だけである。他の8件は `copy` 配備物で、repo側のファイルと直接比較できる。
+**`worktree-sync` だけ意味が違う。** これは `template` 配備物なのでrepo側に期待値が無く、**sha256を突き合わせる相手がいない**。分かるのは「前回見たときから変わったか」だけである。他は `copy` 配備物で、repo側のファイルと直接比較できる。
 
 **識別子や機構を撤廃する案件では、受入条件に「配備物側にも残っていないこと」を含める**(`skills/requirements-analysis/`)。
 

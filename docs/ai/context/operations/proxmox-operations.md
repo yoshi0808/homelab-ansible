@@ -62,7 +62,7 @@ control node所在確認
 
 reboot直後はservice起動待ちにより一時的な`CRITICAL`または、収集自体の失敗を示す`UNKNOWN`になり得る。Policyが許可する場合だけ待機後にretryする。
 
-- retry回数は`proxmox_patch_apply_hc_retry_count`、待機秒数は`proxmox_patch_apply_hc_retry_delay`で制御し、role defaultsはそれぞれ`2`と`60`である。現在値の正本はrole defaultsとする。
+- retry回数は`proxmox_patch_apply_hc_retry_count`、待機秒数は`proxmox_patch_apply_hc_retry_delay`で制御する。値の正本はrole defaultsとする。
 - retry taskは`retry_count + 1`回を上限に実行し、各retry試行の冒頭に待機する。最大待機時間は`(retry_count + 1) × retry_delay`秒である。
 - 最終判定はPolicyどおり、OKへ戻れば成功、全試行失敗なら失敗結果を維持する。
 - 一時変更は実行時変数、恒久変更はrole defaultsのreview済み変更として扱う。
