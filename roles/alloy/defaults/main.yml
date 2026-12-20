@@ -141,7 +141,8 @@ alloy_runtime_fatal_log_pattern: >-
 
 # Requests run on the managed host, alongside Loki. Twelve attempts with five
 # seconds between attempts; each HTTP request is separately bounded.
-alloy_loki_ready_url: http://localhost:3100/ready
+# Preflight checks the same query API over the most recent minute.
+alloy_loki_preflight_window_seconds: 60
 alloy_loki_query_url: http://localhost:3100/loki/api/v1/query_range
 alloy_loki_query_interval_seconds: 5
 alloy_loki_query_attempts: 12

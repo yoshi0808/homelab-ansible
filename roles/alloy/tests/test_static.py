@@ -62,6 +62,19 @@ class Contracts(unittest.TestCase):
         for values in ['marker', [None], [['marker', 'other']], [['123', 'other']]]:
             self.assertFalse(has(payload([row | {'values': values}]), 'marker'))
 
+    def test_preflight_query_contract(self):
+        tasks = read('loki_preflight.yml')
+        query = named(tasks, 'Require Loki query success before changing managed state')
+        epoch = named(tasks, 'Read the current epoch for the Loki preflight query')
+        for task in [query, epoch]:
+            self.assertIs(task['check_mode'], False)
+            self.assertTrue(task['vars']['ansible_no_target_syslog'])
+        self.assertIn('alloy_loki_query_url', query['ansible.builtin.uri']['url'])
+        self.assertIn('urlencode', query['ansible.builtin.uri']['url'])
+        self.assertIn("'limit': '1'", query['ansible.builtin.uri']['url'])
+        self.assertIn(".get('status') != 'success'", query['failed_when'])
+        self.assertNotIn('alloy_loki_ready_url', str(tasks))
+
     def test_retirement_contract(self):
         tasks = read('remove_promtail.yml')
         text = str(tasks)

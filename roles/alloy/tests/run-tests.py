@@ -65,8 +65,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
         cls.count += 1
         status, body = 200, b'ready'
         if self.path.startswith('/ready'):
-            if cls.mode == 'unready':
+            pass  # Alloy recovery readiness fixture; Loki preflight uses query_range.
+        # The preflight asks with limit=1 and the arrival poll with a larger limit;
+        # this branch relies on that difference to tell the two requests apart.
+        elif urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('limit') == ['1']:
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            assert urllib.parse.urlparse(self.path).path == '/loki/api/v1/query_range'
+            assert query['query'] == ['{job="ubuntu-nodes", host="monnie"}']
+            assert int(query['end'][0]) - int(query['start'][0]) == DEFAULTS['alloy_loki_preflight_window_seconds'] * 10**9
+            assert abs(int(query['end'][0]) // 10**9 - int(time.time())) < 10
+            body = json.dumps({'status': 'success', 'data': {'resultType': 'streams', 'result': []}}).encode()
+            if cls.mode == 'preflight-503':
                 status = 503
+            elif cls.mode == 'preflight-error':
+                body = b'{"status":"error"}'
+            elif cls.mode == 'preflight-bad-json':
+                body = b'not-json'
         else:
             query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             assert query['start'][0].endswith('000000000')
@@ -129,19 +143,21 @@ def main():
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         base = f'http://localhost:{server.server_port}'
-        variables = dict(alloy_loki_ready_url=base + '/ready', alloy_ready_url=base + '/ready',
+        variables = dict(alloy_ready_url=base + '/ready',
                          alloy_loki_query_url=base + '/loki/api/v1/query_range',
                          alloy_loki_query_attempts=2, alloy_loki_query_interval_seconds=1,
                          alloy_runtime_started_epoch={'stdout': str(int(time.time()))})
         try:
-            for mode, failed, check in [('success', False, False), ('unready', True, False), ('success', False, True)]:
+            for mode, failed, check in [('preflight-success', False, False), ('preflight-503', True, False),
+                                        ('preflight-error', True, False), ('preflight-bad-json', True, False),
+                                        ('preflight-success', False, True)]:
                 Handler.mode = mode
                 run(folder, f'preflight-{mode}-{check}', read('loki_preflight.yml'), variables, failed, check)
             # Reserve and close an ephemeral localhost port for connection refusal.
             closed = http.server.HTTPServer(('localhost', 0), Handler)
             port = closed.server_port
             closed.server_close()
-            run(folder, 'preflight-refused', read('loki_preflight.yml'), variables | {'alloy_loki_ready_url': f'http://localhost:{port}/ready'}, True)
+            run(folder, 'preflight-refused', read('loki_preflight.yml'), variables | {'alloy_loki_query_url': f'http://localhost:{port}/loki/api/v1/query_range'}, True)
             arrival = read('loki_arrival.yml')
             logger = next(t for t in arrival if t['name'].startswith('Write the deployment'))
             assert logger['ansible.builtin.command']['argv'][1:6] == ['--priority', 'user.warning', '--tag', 'alloy-loki-arrival', '--']

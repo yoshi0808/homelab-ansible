@@ -1,9 +1,35 @@
 ---
-- name: Require Loki ready before changing managed state
+- name: Validate the Loki preflight query window
+  ansible.builtin.assert:
+    that:
+      - alloy_loki_preflight_window_seconds | int > 0
+    quiet: true
+
+- name: Read the current epoch for the Loki preflight query
+  ansible.builtin.command:
+    argv: [/usr/bin/date, '+%s']
+  register: alloy_loki_preflight_epoch
+  changed_when: false
+  check_mode: false
+  vars:
+    ansible_no_target_syslog: true
+
+- name: Require Loki query success before changing managed state
   ansible.builtin.uri:
-    url: "{{ alloy_loki_ready_url }}"
+    url: >-
+      {{ alloy_loki_query_url }}?{{ {'query': '{job="ubuntu-nodes", host="monnie"}',
+      'start': (((alloy_loki_preflight_epoch.stdout | int) - (alloy_loki_preflight_window_seconds | int)) | string) ~ '000000000',
+      'end': alloy_loki_preflight_epoch.stdout ~ '000000000', 'limit': '1'} | urlencode }}
     method: GET
     status_code: 200
+    return_content: true
     timeout: "{{ alloy_loki_http_timeout_seconds }}"
     use_proxy: false
+  register: alloy_loki_preflight_response
+  failed_when: >-
+    alloy_loki_preflight_response.status | default(-1) != 200 or
+    alloy_loki_preflight_response.json | default({}) is not mapping or
+    (alloy_loki_preflight_response.json | default({})).get('status') != 'success'
   check_mode: false
+  vars:
+    ansible_no_target_syslog: true
