@@ -134,15 +134,14 @@ semaphore_templates_catalog:
 
   # R8既知の食い違い1/2: apt-get updateでパッケージリストを更新するため
   # 厳密にはread-onlyではないが、パッケージ状態は変わらない
-  # (tester-gate: safe-readonly)。2026-08-04 Yoshinobu判断済み。
+  # tester-gateはplaybooks/proxmox_patch_dryrun.ymlのヘッダを参照。
   # 現在のSemaphore上はSEMI-SAFEだが、このカタログではSAFEへ是正する
   # (次回適用でclassが変わる — R6の差分に現れる)。
   - playbook: playbooks/proxmox_patch_dryrun.yml
     class: SAFE
     class_reason: >-
       apt-get updateでパッケージリストを更新するため厳密にはread-onlyでは
-      ないが、パッケージ状態は変わらない(tester-gate: safe-readonly)。
-      Policy §7「分類名から副作用ゼロを推定しない」の範囲内。R8既知の食い違い
+      ないが、パッケージ状態は変わらない。
     legacy_name: "SEMI-SAFE: Proxmox patch dry-run"
 
   # --- Proxmoxパッチ・退避系 ------------------------------------------------
@@ -218,14 +217,12 @@ semaphore_templates_catalog:
 
   # R8既知の食い違い2/2: 復元先VMIDは999に固定(assertで他の値を拒否)、
   # NIC切断で起動し判定後に破棄する。既存VMには影響しない
-  # (tester-gate: risk-accepted)。2026-08-04 Yoshinobu判断済み。classは既に
-  # SAFEで一致しているため、ここではclass_reasonだけを持たせる(class自体は
-  # 変えない)。
+  # tester-gateはplaybooks/proxmox_backup_restore_verify.ymlのヘッダを参照。
   - playbook: playbooks/proxmox_backup_restore_verify.yml
     class: SAFE
     class_reason: >-
       復元先VMIDは999に固定(assertで他の値を拒否)、NIC切断で起動し判定後に
-      破棄する。既存VMには影響しない(tester-gate: risk-accepted)。R8既知の食い違い
+      破棄する。既存VMには影響しない。
     legacy_name: "SAFE:Proxmox backup restore verify"
 
   - playbook: playbooks/unifi_backup_fetch.yml
@@ -345,9 +342,7 @@ semaphore_templates_catalog:
   # semaphore_update_check案件(2026-08-24)。ansy/quoryのSemaphore自身の
   # 新版検知。`semaphore version`のローカル実行とGitHub releases/latestへの
   # read-only GETのみで、適用・ダウンロード・サービス操作を一切持たない。
-  # 唯一の副作用はSlack通知であり、common_slackの抑止guardで止まる
-  # (tester-gate: role-guarded、TS-005。ここでのclass: SAFEはSemaphore
-  # template UI上の分類でtester-gateとは別軸、一致検査はしない)。
+  # tester-gateはplaybooks/semaphore_update_check.ymlのヘッダを参照。
   # dry_runのような実行パラメータを持たないため引数・survey_varsとも無し
   # (roles/prometheus_update_checkのapply/check/rollbackの3template構成
   # とは異なり、このplaybookはtemplateも
@@ -443,10 +438,8 @@ semaphore_templates_catalog:
 
   # --- setup系: R7で新たにボタンを与える9本 ----------------------------------
   # 引数は空、対象は各playbookの hosts: に委ねる(R7。2026-08-04に -l を巡る
-  # 混乱があったため)。classは既存3本のsetup系templateに倣いSEMI-SAFEで揃える
-  # (tester-gateは全9本ともcheck-mode-native — configure/deployするが破壊的
-  # ではない、という既存3本と同じ性質のため。R8のとおりclass≠tester-gateの
-  # 一致検査はしないが、選定の理由としてここに書く)。
+  # 混乱があったため)。classは既存3本のsetup系templateに倣いSEMI-SAFEで揃える。
+  # tester-gateは9本とも各playbookのヘッダを参照。
   - playbook: playbooks/alloy_setup.yml
     class: SEMI-SAFE
   - playbook: playbooks/incident_capture_setup.yml
@@ -566,9 +559,8 @@ semaphore_templates_catalog:
   #     2026-08-03に実行済み(docs/ai/reviews/dev_prod_boundary/
   #     2026-08-03_018_review_phase4_step2_3.md「Coordinator の処置」に
   #     実測あり)。再度押す対象ではない
-  #   - playbooks/test_ca_env.yml: ヘッダの「tester-gate: safe-readonly —
-  #     localhost で環境変数の長さを表示するのみ」のとおり、動作確認用の
-  #     debugのみでボタンにする運用上の必要が無い
+  #   - playbooks/test_ca_env.yml: 動作確認用でボタンにする運用上の必要が無い。
+  #     tester-gateはplaybooks/test_ca_env.ymlのヘッダを参照。
 
 # --- API接続設定 -------------------------------------------------------------
 # 2026-08-04追補: ansy の Semaphore(project id=2)で実測できたことにより、

@@ -1,0 +1,90 @@
+---
+# tester-gate: safe-readonly — localhostのみ。set_fact/include_tasks/assertで判定し、実ホスト・ネットワーク・通知・ファイル保存に触れない。
+# Run from the repository root:
+#   ansible-playbook -i localhost, -c local roles/ubuntu_vm_full_upgrade/tests/test_status_order.yml
+# Syntax check: add --syntax-check to the same command.
+# Includes the real classify.yml; no copy of the decision expressions.
+- name: Verify Ubuntu apt Status and reason precedence
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    # Direct include_tasks does not load role defaults. Supply every input
+    # explicitly, using synthetic packages/products and no host inventory.
+    ubuntu_vm_full_upgrade_important_common: ['libssl.*']
+    ubuntu_vm_full_upgrade_important_per_node: {}
+    ubuntu_vm_full_upgrade_products:
+      localhost:
+        - label: Fixture product
+          patterns: ['libssl.*']
+          managed_by_note: true
+    ubuntu_vm_full_upgrade_ansible_managed_by: apt
+    ubuntu_vm_full_upgrade_major_total_threshold: 100
+    ubuntu_vm_full_upgrade_major_remove_threshold: 30
+    ubuntu_vm_full_upgrade_expected_codename: noble
+    ubuntu_vm_full_upgrade_nonapt_results: []
+    status_fixtures:
+      - id: a
+        description: important remove without successor plus MAJOR
+        inst: []
+        remv: [libssl1]
+        release: jammy
+        expected: BLOCKED
+        reason: '重要コンポーネントのremoveで後継が確認できない: libssl1'
+      - id: b
+        description: MAJOR alone
+        inst: []
+        remv: []
+        release: jammy
+        expected: MAJOR_UPGRADE_DETECTED
+        reason: 'メジャーアップグレード疑い: codename drift: expected noble, actual jammy'
+      - id: c
+        description: important remove without successor alone
+        inst: []
+        remv: [libssl1]
+        expected: BLOCKED
+        reason: '重要コンポーネントのremoveで後継が確認できない: libssl1'
+      - id: d
+        description: apt failure alone
+        inst: []
+        remv: []
+        simulation_rc: 100
+        expected: BLOCKED
+        reason: 'apt-get update/check または apt-get -s full-upgrade が失敗した(rc: update=0, check=0, sim=100)。パッケージindexが最新でない可能性があり、この結果に基づくapplyは行わない'
+      - id: d2
+        description: apt failure plus important remove without successor plus MAJOR
+        inst: []
+        remv: [libssl1]
+        release: jammy
+        update_rc: 100
+        expected: BLOCKED
+        reason: 'apt-get update/check または apt-get -s full-upgrade が失敗した(rc: update=100, check=0, sim=0)。パッケージindexが最新でない可能性があり、この結果に基づくapplyは行わない'
+      - id: e
+        description: no candidates
+        inst: []
+        remv: []
+        expected: NO_UPDATES
+        reason: 更新候補なし
+      - id: f
+        description: remove with visible successor
+        inst: [libssl3]
+        remv: [libssl1]
+        expected: REVIEW_REQUIRED
+        reason: 重要コンポーネント更新あり、またはremoveあり(後継確認可)。人間判断のうえ手動apply
+      - id: g
+        description: non-important install alone
+        inst: [fixture-tool]
+        remv: []
+        expected: UPGRADE_READY
+        reason: 重要コンポーネント該当なし、removeなし。手動apply可
+  tasks:
+    - name: Evaluate each fixture through classify.yml
+      ansible.builtin.include_tasks: _eval_status_fixture.yml
+      loop: "{{ status_fixtures }}"
+      loop_control:
+        loop_var: fixture
+        label: "{{ fixture.id }}: {{ fixture.description }}"
+
+    - name: Summarize passing fixtures
+      ansible.builtin.debug:
+        msg: "OK: {{ status_fixtures | length }} Status/reason fixtures passed"

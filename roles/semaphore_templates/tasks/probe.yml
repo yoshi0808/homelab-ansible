@@ -1,4 +1,5 @@
 ---
+# tester-gateはplaybooks/deployment_drift_check.ymlのヘッダを参照。
 # R9-a/R9-b: read-only entry point for deployment_drift_check's daily
 # Semaphore-templates drift probe. Chains token -> resolve -> read ->
 # reconcile only — never report.yml (writes this role's own report file;
@@ -12,7 +13,7 @@
 # whose job is to surface failures loudly to the human running it via
 # `ansible.builtin.fail` in its rescue), this entry point converts every
 # failure into facts instead of raising past this file — the caller
-# (playbooks/deployment_drift_check.yml, tester-gate: safe-readonly) must
+# (playbooks/deployment_drift_check.yml) must
 # complete with exit code 0 even when Semaphore itself is unreachable
 # (R9-b/AC6). The token-scrub logic in this file's rescue is intentionally
 # a near-duplicate of tasks/main.yml's rescue rather than a shared

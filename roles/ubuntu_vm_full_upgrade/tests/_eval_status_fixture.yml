@@ -1,0 +1,38 @@
+---
+- name: Reset accumulating facts and supply this fixture's inputs
+  ansible.builtin.set_fact:
+    ubuntu_vm_full_upgrade_remv_classified: []
+    ubuntu_vm_full_upgrade_product_impact: []
+    ansible_facts:
+      distribution_release: "{{ fixture.release | default('noble') }}"
+    ubuntu_vm_full_upgrade_sim:
+      apt_update:
+        rc: "{{ fixture.update_rc | default(0) }}"
+      apt_check:
+        rc: "{{ fixture.check_rc | default(0) }}"
+      simulation:
+        rc: "{{ fixture.simulation_rc | default(0) }}"
+        inst: "{{ fixture.inst }}"
+        remv: "{{ fixture.remv }}"
+        phased_detail: []
+
+- name: Run the production classification tasks directly
+  ansible.builtin.include_tasks: ../tasks/classify.yml
+
+- name: Assert Status and reason including the final non-apt consumer
+  ansible.builtin.assert:
+    that:
+      - ubuntu_vm_full_upgrade_apt_status is string
+      - ubuntu_vm_full_upgrade_apt_status_reason is string
+      - ubuntu_vm_full_upgrade_apt_status == fixture.expected
+      - ubuntu_vm_full_upgrade_apt_status_reason == fixture.reason
+      - ubuntu_vm_full_upgrade_status == fixture.expected
+      - ubuntu_vm_full_upgrade_status_reason == fixture.reason
+      - ubuntu_vm_full_upgrade_status_reason | length > 0
+      - ubuntu_vm_full_upgrade_remv_classified | length == fixture.remv | length
+      - ubuntu_vm_full_upgrade_product_impact | length == 1
+    fail_msg: >-
+      fixture {{ fixture.id }}: expected {{ fixture.expected }} / {{ fixture.reason | to_json }},
+      got {{ ubuntu_vm_full_upgrade_status | to_json }} ({{ ubuntu_vm_full_upgrade_status | type_debug }}) /
+      {{ ubuntu_vm_full_upgrade_status_reason | to_json }} ({{ ubuntu_vm_full_upgrade_status_reason | type_debug }})
+    success_msg: "fixture {{ fixture.id }}: {{ fixture.expected }} and reason OK"
