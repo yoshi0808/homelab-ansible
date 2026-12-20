@@ -10,7 +10,9 @@
 #       monnie, authy(chronyc trackingのSystem time)、sophos-fw(SSH→
 #       Advanced Shell経由、自己報告手段が無いためquoryとのdate直接比較で
 #       代替)、cloudkey(SSHパスワード認証、timedatectl timesync-statusの
-#       数値Offset)。実行元はquoryまたはansy。実行元ホスト自身は比較対象
+#       数値Offset)。実行元はquoryのみ(TIME-002)。ansyには各ホストと
+#       sophos-fwへの鍵が無く、ansyからは流せない(EXEC-003・EXEC-006)。
+#       実行元ホスト自身は比較対象
 #       から動的に除外する(time_sync_check_executor_host)。
 #
 # 比較対象・許容値・判定（仕様）:

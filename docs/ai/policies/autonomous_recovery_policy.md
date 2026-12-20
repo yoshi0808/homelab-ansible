@@ -179,10 +179,10 @@ pushでservice restartが効かなければ、CodexからVM reboot / HA failover
 ## 6. 通知方針
 
 <!-- AR-084 -->
-各経路はreport保存とSlack通知を行う。Slack通知はbest-effortとし、送信失敗を本処理の成否へ影響させない。
+pull経路のladder各段はreport保存とSlack通知を行う。pull経路のladder以外の分岐はSlack通知だけを行う。push経路はreportもSlack通知も持たず、mute skip・lock skip・起動・終了を`dispatch.log`へ記録し、Codexの結果はSSHの標準出力へ返す(`recovery-exec`はSlack tokenを持たない)。Slack通知はbest-effortとし、送信失敗を本処理の成否へ影響させない。
 
 <!-- AR-085 -->
-trigger受理時、各ladder段の試行結果、最終escalation時にJSTで通知する。
+pull経路は、trigger受理時、各ladder段の試行結果、最終escalation時にJSTで通知する。
 
 ## 7. 制約・禁止事項
 
@@ -386,3 +386,4 @@ Codex wrapperはsudo、setuid、file capabilityによる権限昇格を前提に
 | 2026-08-25 | AR-102後段(「境界は能力の不在で作る」)を`docs/ai/core.md`「安全機構がブロックしたとき」への1行ポインタへ改めた(core.mdの原則文の言い直しで領域適用を加えていなかった)。前段(execpolicy禁止)は領域適用のため本文のまま残した。AR番号の新設・退番はない。 |
 | 2026-10-05 | AR-096を改訂し、log本文の固定文字列一致(文字種と長さを限定)を許した(Yoshinobu決定)。2026-07-29の導入時は本文filterを「初版に含めない、実運用で判断する」と先送りしていたものが禁止として写されていた。正規表現の禁止、AR-097〜AR-101は変更していない。AR番号の新設・退番はない。案件記録: `docs/ai/reviews/loki_text_filter/` |
 | 2026-12-20 | AR-080〜AR-082の対象に、実装が許可している検証用の`sandbox`を加えた。AR-077の自動muteの契約に、`grafana_provisioning`のmonnieへの15分を加えた。AR-022の`authorized_keys`を、実装どおり4 entry(investigate / actionと、同じinvestigate dispatchへ着地する開発側・Operatorの調査鍵)に改めた |
+| 2026-12-20 | AR-084・AR-085を実装に合わせ、経路ごとに書き分けた。reportとSlack通知を行うのはpull経路のladder各段で、pull経路のladder以外の分岐は通知だけ、push経路は`dispatch.log`とSSHの標準出力だけを残す(Yoshinobu決定)。案件記録: `docs/ai/reviews/policy_audit_small_bundle/` |

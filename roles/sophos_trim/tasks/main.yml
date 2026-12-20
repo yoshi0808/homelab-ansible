@@ -40,21 +40,21 @@
   ansible.builtin.set_fact:
     trim_status: >-
       {{
-        'SUCCESS'
+        ('DRY_RUN_SUCCESS' if ansible_check_mode else 'SUCCESS')
         if (
           trim_result.rc is defined
           and trim_result.rc == 0
           and '__SOPHOS_TRIM_VAR_RC__:0' in (trim_result.stdout | default(''))
           and '__SOPHOS_TRIM_CONTENT_RC__:0' in (trim_result.stdout | default(''))
         )
-        else 'FAILED'
+        else ('DRY_RUN_FAILED' if ansible_check_mode else 'FAILED')
       }}
 
 - name: Send Slack notification
   ansible.builtin.include_tasks: "{{ playbook_dir }}/../roles/common_slack/tasks/notify.yml"
   vars:
-    slack_channel: "{{ 'alerts' if trim_status == 'FAILED' else 'info' }}"
-    slack_status: "{{ 'error' if trim_status == 'FAILED' else 'ok' }}"
+    slack_channel: "{{ 'alerts' if trim_status in ['FAILED', 'DRY_RUN_FAILED'] else 'info' }}"
+    slack_status: "{{ 'error' if trim_status in ['FAILED', 'DRY_RUN_FAILED'] else 'ok' }}"
     slack_title: "[Sophos Trim] {{ trim_status }} - {{ inventory_hostname }}"
     slack_message: |
       Host: {{ inventory_hostname }}
@@ -66,4 +66,4 @@
 - name: Fail if trim failed
   ansible.builtin.fail:
     msg: "SSD Trim failed on {{ inventory_hostname }}: rc={{ trim_result.rc | default('N/A') }}"
-  when: trim_status == 'FAILED'
+  when: trim_status in ['FAILED', 'DRY_RUN_FAILED']

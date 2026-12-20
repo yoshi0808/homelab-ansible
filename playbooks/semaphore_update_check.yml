@@ -22,12 +22,9 @@
 #   ansible-playbook playbooks/semaphore_update_check.yml
 #   対象を絞る: ansible-playbook playbooks/semaphore_update_check.yml -l quory
 #
-# tester-gate: role-guarded — 副作用はSlack通知のみで、common_slack
-#   notify.ymlのskip_notifications/ansible_check_mode/AIエージェントセッション
-#   検出(3条件)ガードで抑止される(TS-005)。`semaphore version`のローカル
-#   実行とGitHub Releases APIへのread-only GETは対象システムの状態を変えない
-#   (AC5: 適用・ダウンロード・サービス操作のtaskは1つも無い)が、唯一の外部
-#   状態変更であるSlack通知がこの分類を決める。
+# tester-gate: role-guarded — Slack通知と障害捕捉のspoolへの1件の記録。
+# common_slack notify.ymlのTS-031の抑止はSlack通知だけを止め、spool記録は止めない。
+# --checkではspoolへ実書込しない。捕捉はcollector配備時のみ(capture_skip指定時は除外)。
 #
 # 設計: docs/ai/reviews/semaphore_update_check/2026-08-24_002_implement.md
 

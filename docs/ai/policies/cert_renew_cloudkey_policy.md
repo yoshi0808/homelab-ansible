@@ -17,7 +17,7 @@ CloudKey は cert_renew とは認証・配送・鍵方式が根本的に異な�
 | 鍵アルゴリズム | EC secp384r1 | RSA 2048 / PKCS#1 |
 | 配送 | ファイル配置 + サービス再起動（SSH/become） | UniFi OS 非公開 HTTP API |
 | 認証 | SSH（ann鍵 + become） | API ログイン（Vault管理local account） |
-| 実行元 | quory のみ | quory（Semaphore Task Template）のみ |
+| 実行元 | quory のみ | 本番はquory（Semaphore Task Template）。開発時はansyから会話上の承認を得て流してよい |
 | 配布チェーン | リーフ + 中間CA | リーフ + 中間CA + ルートCA（フルチェーン） |
 
 ### 目的
@@ -42,13 +42,14 @@ Home-TLS-CA（中間CA）署名の短命証明書（45日）で自動更新す�
 | Playbook | `playbooks/cloudkey_cert_deploy.yml`（変更系） |
 | role | `roles/cloudkey_cert_deploy/` |
 | 実行元（本番） | quory（Semaphore Task Template、月次） |
+| 実行元（開発） | ansy。会話上の承認を得て流してよい |
 
 通信先はAnsible管理対象ホスト（ann + SSH）ではなく**外部のCloudKey API**である。
 証明書の署名は実行controller localで行い、CloudKeyへはAPI経由でアップロードする。
 `localhost`（connection: local）で実行する。
 
-開発側（ansy）からの実行経路は無い。実行はquoryのSemaphore Task Templateのみである。
-実行境界の正本は`docs/ai/policies/execution_boundary_policy.md`（EXEC-005）である。
+playbookは実行元をquoryかansyに限る（assert）。CloudKeyへの経路はVault管理のAPI認証情報によるHTTPSであり、SSH鍵の配置（EXEC-005）には依らない。
+実行境界の正本は`docs/ai/policies/execution_boundary_policy.md`である。
 
 ### CA構成
 
@@ -291,3 +292,4 @@ account名、credential保管path、Vault password fileの実値はPolicyへ記�
 | v1.3 | 2026-08-25 | CCK-003の「実行元(開発)=ansy」「実行権限の実体はSSH鍵`ann`」を現状へ改めた。`id_ann`は2026-08-19にansyから削除済みで(`docs/ai/policies/execution_boundary_policy.md` EXEC-005)、開発側からの実行経路は無く、実行はquoryのSemaphore Task Templateのみである。§1比較表の同項目と§5の自動実行例に残っていた同じ食い違いも合わせて改めた。 |
 | v1.4 | 2026-08-25 | CCK-008「API contract」を、`unifi_backup_fetch_policy.md`（UNIFI-007）と共有する認証契約の正本と明示した。CSRF導出は実装ごとに異なることと、unifi_backup_fetch側の差分（ヘッダー優先+JWT fallback）への相互参照を1行追記した。規定文の意味は変えていない。 |
 | v1.5 | 2026-12-20 | CCK-012 / CCK-013の検証手段を実装に合わせた。指紋は`get_certificate`では得られないため`x509_certificate_info`で求め、チェーンは`get_certificate`の`get_certificate_chain`で取得する(`openssl s_client`は使っていない) |
+| v1.6 | 2026-12-20 | CCK-001・CCK-003の実行元を「本番はquory。開発時はansyから、会話上の承認を得て流してよい」へ改めた(Yoshinobu決定)。v1.3がEXEC-005(SSH鍵`id_ann`の削除)を根拠に「開発側からの実行経路は無い」としていたのは誤りで、CloudKeyへの経路はVault管理のAPI認証情報によるHTTPSである。案件記録: `docs/ai/reviews/policy_audit_small_bundle/` |

@@ -30,6 +30,11 @@
     - role: knowledge_review
 
   post_tasks:
+    # notify.yml absorbs send/load failures; discard any previous call's result.
+    - name: Reset kickoff notification delivery result
+      ansible.builtin.set_fact:
+        common_slack_send_result: {}
+
     - name: Notify kickoff to Slack
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../roles/common_slack/tasks/notify.yml"
       vars:
@@ -72,3 +77,17 @@
           障害バンドルの滞留状況の取得は無効化されています(knowledge_review_incident_notify_enabled=false)。
           {% endif %}
       when: not ansible_check_mode
+
+    - name: Persist incident notify state for next run's differencing
+      ansible.builtin.copy:
+        content: "{{ knowledge_review_incident_metrics_state_to_persist | to_nice_json }}\n"
+        dest: "{{ knowledge_review_incident_notify_state_file }}"
+        mode: "0640"
+      when:
+        - not ansible_check_mode
+        - knowledge_review_incident_notify_enabled | bool
+        - knowledge_review_incident_metrics_state_to_persist is defined
+        - not (common_slack_send_result.failed | default(true) | bool)
+        - not (common_slack_send_result.skipped | default(false) | bool)
+        - (common_slack_send_result.status | default(0) | int) == 200
+      tags: [destructive]

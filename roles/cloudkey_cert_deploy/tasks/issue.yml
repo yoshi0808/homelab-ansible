@@ -1,7 +1,8 @@
 ---
 # Issue an RSA/PKCS#1 leaf certificate signed by Home-TLS-CA (intermediate),
 # then assemble the fullchain (leaf + intermediate + root) required by UniFi OS.
-# All material is generated locally on the executor (quory / ansy) as yoshi.
+# All material is generated locally as yoshi: production on quory;
+# development on ansy requires explicit conversational approval.
 
 - name: Resolve CloudKey IPv4 address for SAN
   ansible.builtin.command:

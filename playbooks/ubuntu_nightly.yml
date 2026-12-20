@@ -467,6 +467,7 @@
               services: "{{ monitoring_report.services }}"
               ports: "{{ monitoring_report.ports }}"
               criticals: "{{ monitoring_criticals }}"
+              warnings: "{{ monitoring_warnings }}"
               result: "{{ monitoring_report.result.status }}"
 
         - name: Save result report
@@ -479,8 +480,8 @@
         - name: Send result notification
           ansible.builtin.include_tasks: "{{ playbook_dir }}/../roles/common_slack/tasks/notify.yml"
           vars:
-            slack_channel: "{{ 'alerts' if monitoring_criticals | length > 0 else 'info' }}"
-            slack_status: "{{ 'critical' if monitoring_criticals | length > 0 else 'ok' }}"
+            slack_channel: "{{ 'alerts' if (monitoring_criticals | length > 0 or monitoring_warnings | length > 0) else 'info' }}"
+            slack_status: "{{ 'critical' if monitoring_criticals | length > 0 else ('warning' if monitoring_warnings | length > 0 else 'ok') }}"
             slack_title: "[ubuntu_nightly] {{ monitoring_report.result.status }} - {{ inventory_hostname }}"
             slack_message: |
               Host: {{ inventory_hostname }}
@@ -495,6 +496,13 @@
                 9090/tcp: {{ monitoring_report.ports.tcp_9090 }}
                 3000/tcp: {{ monitoring_report.ports.tcp_3000 }}
                 3100/tcp: {{ monitoring_report.ports.tcp_3100 }}
+
+              Warnings:
+              {% for item in monitoring_warnings %}
+              - {{ item }}
+              {% else %}
+              (none)
+              {% endfor %}
 
               Criticals:
               {% for item in monitoring_criticals %}

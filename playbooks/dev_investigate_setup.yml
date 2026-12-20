@@ -3,7 +3,7 @@
 # a read-only SSH landing account on quory for Claude Code investigation,
 # holding zero sudo. This playbook creates the user, its ACL grants, its
 # forced-command dispatch script (recovery-investigate-dispatch-quory.sh,
-# the 20 read-only checks in the catalog below), and its single
+# the authoritative vocabulary is in that dispatch script), and its single
 # authorized_keys entry. It does not deploy the action side, any Codex
 # identity, or any wrapper reachable by recovery-exec — see
 # docs/ai/reviews/dev_prod_boundary/2026-08-03_008_phase3_check_catalog.md §0

@@ -59,7 +59,7 @@ Semaphoreのロールバックは復旧をdpkgの状態に依存させないた�
 | --- | --- | --- | --- | --- |
 | [`ca_trust_deploy.yml`](ca_trust_deploy.yml) | `control_nodes:dev_nodes:monitoring_servers:radius_servers:proxmox` | homelab CA証明書を管理対象ノードへ配布 | `check-mode-native` | `homelab_cert_renew` |
 | [`cert_renew.yml`](cert_renew.yml) | `localhost`, `quory`, `ansy`, `proxmox`, `monnie` | CA鍵準備、証明書発行、各サービスへの配備、後片付け | `check-mode-native` | `homelab_cert_renew` |
-| [`cert_renew_quory.yml`](cert_renew_quory.yml) | `localhost`, `quory` | quory向け証明書の発行・配備 | `check-mode-native` | `homelab_cert_renew` |
+| [`cert_renew_quory.yml`](cert_renew_quory.yml) | `localhost`, `quory` | quory向け証明書の発行・配備 | `risk-accepted` | `homelab_cert_renew` |
 | [`cloudkey_cert_deploy.yml`](cloudkey_cert_deploy.yml) | `localhost`（CloudKeyへ接続） | CloudKey向け証明書の発行・配備 | `risk-accepted` | `cloudkey_cert_deploy` |
 
 ## Proxmox
@@ -101,7 +101,7 @@ Semaphoreのロールバックは復旧をdpkgの状態に依存させないた�
 | --- | --- | --- | --- | --- |
 | [`incident_capture_setup.yml`](incident_capture_setup.yml) | `quory` | 障害証拠バンドル収集器(collector)を配備。有効化オプション時のみtimerをenable+start | `check-mode-native` | `incident_capture` |
 | [`incident_inspect_setup.yml`](incident_inspect_setup.yml) | `control_nodes`（quory） | 一次調査専用ユーザー(incident-inspect)とCodex起動口(wrapper)のみを配備。検出・調査本体・成果物書き出しは持たない | `check-mode-native` | `incident_inspect` |
-| [`dev_investigate_setup.yml`](dev_investigate_setup.yml) | `quory` | 開発環境(Claude Code)向けread専用SSHランディングアカウント(dev-investigate、sudoなし)を配備。障害バンドル/レポート/quory自身の状態を読む25本のread専用チェックと、Operator Request Channelの4本(submit / outbound-list / message-get / request-status)だけを公開するforced command dispatch。**書込の語彙を1つも持たない** | `check-mode-native` | `dev_investigate` |
+| [`dev_investigate_setup.yml`](dev_investigate_setup.yml) | `quory` | 開発環境(Claude Code)向けread専用SSHランディングアカウント(dev-investigate、sudoなし)を配備。read専用チェックとOperator Request Channelを公開するforced command dispatch。語彙の正本は[`recovery-investigate-dispatch-quory.sh`](../roles/dev_investigate/files/recovery-investigate-dispatch-quory.sh)。**書込の語彙を1つも持たない** | `check-mode-native` | `dev_investigate` |
 | [`operator_request_channel_server_setup.yml`](operator_request_channel_server_setup.yml) | `quory` | Operator Request Channelの本番側(共通ライブラリ、SSH受け口、Operator local CLI、schema、DLPルールセット、専用spoolとACL、監査ログ)を配備。**dispatcherの追加armは含まない** — 反映には`dev_investigate_setup.yml`の再実行が要る(`docs/ai/context/operations/operator-request-channel.md` §3) | `check-mode-native` | `operator_request_channel` |
 | [`operator_request_channel_client_setup.yml`](operator_request_channel_client_setup.yml) | `ansy` | Operator Request Channelの開発側client、共通ライブラリ、schema、DLPルールセット、configを配備。message storeは持たない | `check-mode-native` | `operator_request_channel` |
 | [`incident_investigate_setup.yml`](incident_investigate_setup.yml) | `quory` | 一次調査本体(バンドル走査・LLM呼び出し・成果物書き出し)のsystemd timer/oneshotを配備。有効化オプション時のみtimerをenable+start | `check-mode-native` | `incident_investigate` |

@@ -9,14 +9,12 @@
 # 通知: 証明書更新結果をメールで通知する（renewed/skipped/failed）。
 # cleanup失敗時もメール通知後にPlaybook自体がfailするため、systemd unitのstateで検知できる。
 #
-# tester-gate: check-mode-native — prepare_ca / issue / cleanup は --check
-# の有無にかかわらず常に本実行する(CA鍵のtmpfs展開・削除やCA側での鍵生成の
-# みで、quoryのライブサービスには触れないため)。deploy_semaphore だけは
-# ansible_check_mode でゲートする(tags: destructive)。
-# 理由: quory は本 playbook を含む自動化を動かしている本番 Semaphore(制御平面)
-# そのものであり、証明書配置ミスによる semaphore 再起動失敗はCloudKeyのような
-# 「Web UIのSSLが効かなくなるだけ」より復旧コストが高い(直接SSHでの復旧が必要
-# になり得る)とYoshinobuが判断(2026-07-06)。詳細は docs/ai/policies/ansible_test_safety_policy.md。
+# tester-gate: risk-accepted — dry-runは提供せず、--checkでは各変更playの
+# pre_tasksで停止する(TS-030)。通常実行はCA準備・発行・配備・cleanupを本実行する。
+# 許容した最悪ケース: 証明書の配置を誤ると、quoryの本番Semaphore(制御平面)が
+# 再起動に失敗し、直接SSHでの復旧が要りうる。これをYoshinobuが許容した
+# (分類の変更は2026-12-20、docs/ai/reviews/policy_audit_small_bundle/)。
+# tester-gate-condition2: CA鍵の展開・発行・配備・削除が一連の更新処理であり、本体操作を省くと実際の証明書とサービスへの適用を検証できないため。
 
 - name: cert_renew_quory - verify execution host
   hosts: localhost
@@ -38,12 +36,14 @@
   connection: local
   vars:
     skip_notifications: "{{ ansible_check_mode }}"
+  pre_tasks:
+    - name: Reject check mode before certificate changes
+      ansible.builtin.assert:
+        that: not ansible_check_mode
+        fail_msg: "cert_renew_quory is risk-accepted; --check is unsupported."
+      tags: [always]
   tasks:
-    # check_mode: false below is this playbook's core check-mode-native
-    # design (see header): prepare_ca/issue/cleanup always run for real
-    # regardless of --check; only deploy_semaphore (further down) is gated
-    # by ansible_check_mode. Not notify-related (R5 review,
-    # docs/ai/reviews/check_mode_semantics/2026-07-31_001_requirement.md).
+    # risk-accepted: normal execution performs CA operations for real.
     - name: Run prepare_ca tasks
       ansible.builtin.import_role:
         name: homelab_cert_renew
@@ -59,6 +59,12 @@
     cert_renew_ca_host: localhost
     force_renew: true
     skip_notifications: "{{ ansible_check_mode }}"
+  pre_tasks:
+    - name: Reject check mode before certificate changes
+      ansible.builtin.assert:
+        that: not ansible_check_mode
+        fail_msg: "cert_renew_quory is risk-accepted; --check is unsupported."
+      tags: [always]
   tasks:
     - name: Run issue tasks
       ansible.builtin.import_role:
@@ -80,6 +86,12 @@
   vars:
     cert_renew_ca_host: localhost
     skip_notifications: "{{ ansible_check_mode }}"
+  pre_tasks:
+    - name: Reject check mode before certificate changes
+      ansible.builtin.assert:
+        that: not ansible_check_mode
+        fail_msg: "cert_renew_quory is risk-accepted; --check is unsupported."
+      tags: [always]
   tasks:
     - name: Run cleanup tasks
       ansible.builtin.import_role:
@@ -108,7 +120,7 @@
           {% elif not renewed %}
           quory: issue FAILED
           {% elif ansible_check_mode %}
-          quory: issued for real (check-mode) — semaphore deploy/restart skipped (ansible_check_mode gate)
+          quory: stopped before certificate changes (--check unsupported)
           {% elif deployed %}
           quory: renewed and deployed
           {% else %}

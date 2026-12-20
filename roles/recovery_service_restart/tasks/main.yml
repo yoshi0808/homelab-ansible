@@ -89,6 +89,21 @@
     # -----------------------------------------------------------------------
     # Phase 2: サービス restart
     # -----------------------------------------------------------------------
+    - name: Reset failed state before restarting target services
+      ansible.builtin.command:
+        argv: [systemctl, reset-failed, "{{ item }}"]
+      changed_when: true
+      # 前処理(AR: start-limit raceの回避)の失敗でrestartへ進めなくしない。
+      # recovery-action.sh.j2 の `|| true` と同じ扱い。
+      failed_when: false
+      loop: "{{ _rsr_units }}"
+      loop_control:
+        label: "{{ item }}"
+      delegate_to: "{{ target }}"
+      become: true
+      when: not ansible_check_mode
+      tags: [destructive]
+
     - name: Restart target services
       ansible.builtin.systemd:
         name: "{{ item }}"

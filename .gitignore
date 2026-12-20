@@ -63,6 +63,7 @@ scripts/tests/*
 !scripts/tests/syslog_weekly_digest/
 !scripts/tests/incident_capture_exit_semantics/
 !scripts/tests/codex_role/
+!scripts/tests/policy_audit_small_bundle/
 new-session.sh*
 kick.sh
 prep-agent.sh*

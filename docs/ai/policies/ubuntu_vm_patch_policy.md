@@ -248,7 +248,7 @@ reboot後は起動完了を待つ。
 起動後に対象VMのservice状態を確認する。
 
 <!-- UV-066 -->
-post-check結果を`OK`または`CRITICAL`として通知する。
+post-check結果を`OK`・`WARNING`・`CRITICAL`として通知する(channel / statusはUV-076)。
 
 ### Scheduler
 
@@ -314,7 +314,8 @@ nightly、full-upgrade、healthcheckを次のchannel / statusへ割り当てる�
 | 状況 | channel | status |
 |---|---|---|
 | nightly: reboot開始 | `#info` | `info` |
-| nightly: reboot正常完了 | `#info` | `ok` |
+| nightly: reboot正常完了(post-checkが`OK`) | `#info` | `ok` |
+| nightly: reboot後のpost-checkが`WARNING` | `#alerts` | `warning` |
 | nightly: service異常 | `#alerts` | `critical` |
 | nightly: reboot timeout | `#alerts` | `critical` |
 | full-upgrade: monthly inspect / manual apply | 通常`#patches`、`BLOCKED`だけ`#alerts` | Statusに応じた`info` / `ok` / `warning` / `critical` |
@@ -380,3 +381,4 @@ Prometheusのupdateとrollbackは、人間が`prometheus_update_check.yml`を`-e
 | 2026-08-23 | アップデート(系統内のリビジョン)とアップグレード(系統を跨ぐバージョン)の軸をUV-085〜UV-089として明文化。aptが両レーンに跨がることと、apt以外の適用が人の明示を要すること(UV-035〜UV-038)を、現行の境界どおりに書いた。実装にしか無かったStatus 5値とreasonの定義をUV-090〜UV-094として取り込み、`UPGRADE_READY`が適用の推奨でないことを明記。UV-032からapt以外の結果によるStatus昇格を外し、事実の提示に留めた |
 | 2026-12-12 | UV-095を新設し、single-node manual applyの起動を、人の承認のあとでquoryのOperatorが行えるようにした(Yoshinobu決定、ADR-018)。UV-086に、その形も人が行う適用に含むことを足した。承認は1台ごとに人が行い、playbookのgateは変えていない |
 | 2026-12-20 | UV-048を「方針2 nodeを`ubuntu_nightly.yml`の自動適用と固定時刻rebootの対象にしない」へ狭め、UV-053を、月次full-upgradeが方針2 nodeを点検と確認付きmanual applyの対象に含める形へ改めた(Yoshinobu決定)。旧文は他の4 Policyが定めるansy / quoryの監視・管理と、本Policy §3の対応playbookの列挙と両立していなかった |
+| 2026-12-20 | UV-066にpost-checkの`WARNING`を加え、UV-076にnightlyのreboot後post-checkが`WARNING`のときの行(`#alerts` / `warning`)を足した。実装はWARNINGを`ok`として送っていたので、実装をUV-076に合わせて直した(Yoshinobu決定)。案件記録: `docs/ai/reviews/policy_audit_small_bundle/` |

@@ -31,11 +31,11 @@
 # `tags: [destructive]` でゲートする。
 #
 # roles/homelab_cert_renew の issue.yml / prepare_ca.yml は
-# cert_renew_quory.yml(check-mode-native、ただしissue/prepare_ca/cleanupは
-# --checkでも常に本実行する別設計)とも共有されている。両ファイルは分割後も
+# cert_renew_quory.yml(risk-accepted、--checkでは各変更playのpre_tasksで
+# 停止する)とも共有されている。両ファイルは分割後も
 # issue_check+issue_apply / prepare_ca_check+prepare_ca_apply を無条件で
 # importする薄いwrapperのままなので、cert_renew_quory.yml側の挙動
-# (check_mode: falseによる強制本実行)は本変換で変えていない。
+# (--check停止後、通常実行ではcheck_mode: falseで本実行)は共有wrapperで維持する。
 #
 # quory自身のsemaphore証明書更新・再起動(制御平面そのもの)は引き続き
 # cert_renew_quory.yml側で扱う。詳細はdocs/ai/policies/ansible_test_safety_policy.md。

@@ -9,7 +9,7 @@
 # 自体が無くなったため、本ファイルが直接すべてを完結させる — 出力は
 # incident_notify_index / incident_notify_summary の2fact(Slack通知が直接
 # 読む)であり、次回実行のための最小限の状態(knowledge_review_incident_notify_
-# state_file)も本ファイル自身が末尾で書く。
+# state_file)の候補を作り、送信成功後にplaybookが保存する。
 #
 # 新着判定はバンドルID(`semaphore-<job_id>`)の数列で行う(Semaphoreのjob idは
 # 単調増加。実測: 2026-08-03時点で55件、常に新しいジョブほど大きいidを持つ)。
@@ -313,11 +313,3 @@
     knowledge_review_incident_metrics_state_to_persist:
       generated_at: "{{ knowledge_review_started_at }}"
       last_bundle_id_seen: "{{ knowledge_review_incident_metrics_last_bundle_id_seen }}"
-
-- name: Persist incident notify state for next run's differencing
-  ansible.builtin.copy:
-    content: "{{ knowledge_review_incident_metrics_state_to_persist | to_nice_json }}\n"
-    dest: "{{ knowledge_review_incident_notify_state_file }}"
-    mode: "0640"
-  when: not ansible_check_mode
-  tags: [destructive]

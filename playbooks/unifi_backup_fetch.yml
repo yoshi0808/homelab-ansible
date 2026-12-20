@@ -10,7 +10,7 @@
 #       (pve1夏季平日シャットダウン運用対応)。
 #       CloudKey へは cloudkey.internal で接続する。connection: local は使わず、
 #       選定されたホスト上で become: true(root)で実行する。
-# 実行元: quory(本番 / Semaphore 週次)または ansy(開発 / CLI)。
+# 実行元: quoryのみ(UNIFI-003)。ansyにはproxmoxへの鍵が無く、ansyからは流せない(EXEC-003)。
 # 認証情報は inventories/vars/cloudkey.yml(Vault)から読み込む。
 # 詳細は docs/ai/reviews/unifi_backup_fetch/2026-06-15_001_requirement.md を参照。
 #

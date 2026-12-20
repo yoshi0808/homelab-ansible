@@ -3,7 +3,7 @@
 # 変更系: UniFi OS 非公開 API 経由で証明書のアップロード・有効化・旧削除を行う。
 #
 # 対象: cloudkey.internal (CloudKey Gen2 Plus)
-# 実行元: quory (本番 / Semaphore) または ansy (開発 / CLI)。
+# 実行元: 本番はquory。開発時は会話上の承認を得てansyから流してよい。
 #         すべて localhost (connection: local) で実行する。
 # cert_renew とは独立。鍵は RSA/PKCS#1、配送は HTTP API。詳細は
 # docs/ai/reviews/cloudkey_cert_deploy/2026-06-13_001_requirement.md を参照。

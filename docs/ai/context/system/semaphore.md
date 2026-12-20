@@ -104,7 +104,7 @@ ADR-019。wrapper `bin/semaphore-initramfs-reboot`(operator-runtime)がテンプ
 ## 安全上の注意
 
 - Semaphore UIからの起動も本番操作である。job templateに`--check`や安全用extra variablesがあるという推測だけで変更系playbookを実行しない。playbook先頭の`tester-gate`と実際のtemplate設定を確認する。
-- `cert_renew.yml`は`risk-accepted`であり、`--check`でも対象へのissue・deployが本実行される。`cert_renew_quory.yml`も一部taskは`--check`で実行され、Semaphore deploy/restartだけがgateされる。通常のdry-runと同一視しない。
+- `cert_renew.yml`は`check-mode-native`であり、`--check`では更新要否とCA鍵の確認だけを行い、鍵生成・配布・再起動は行わない。`cert_renew_quory.yml`は`risk-accepted`であり、`--check`では各変更playのpre_tasksで停止する。通常のdry-runと同一視しない。
 - Semaphoreのtemplate、schedule、secret、UI設定を変更する作業はリポジトリ編集とは別の外部状態変更であり、人間の明示依頼なしに行わない。
 - private key、password、token、secret変数の値をjob log、Context、レビュー文書へ転載しない。
 - IPアドレス、VLAN ID、VM IDを記載せず、inventory名またはFQDNで表す。

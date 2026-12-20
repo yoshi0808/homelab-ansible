@@ -43,7 +43,7 @@
 # だと期待値を得るのに描画が要り Tier 2 送りになる — Phase 4 は「配備物の版ずれ
 # を常時検出できること」を前提に鍵を捨てるので、この口こそ検査対象に入れる。
 # 将来ここへ Jinja を持ち込むと、その時点で検査から外れることに注意。
-- name: Deploy investigate dispatch script (20 read-only checks; catalog §1 class Q)
+- name: Deploy investigate dispatch script (read-only checks; the vocabulary is the script itself; catalog §1 class Q)
   ansible.builtin.copy:
     src: recovery-investigate-dispatch-quory.sh
     dest: "{{ dev_investigate_dispatch_dest }}"
