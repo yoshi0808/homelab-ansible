@@ -1,6 +1,7 @@
 ---
 alloy_package_name: alloy
 alloy_binary_path: /usr/bin/alloy
+alloy_wrapper_path: /usr/lib/alloy/alloy-wrapper
 alloy_service_name: alloy
 alloy_service_unit: alloy.service
 alloy_user: alloy
@@ -12,9 +13,8 @@ alloy_config_dir: /etc/alloy
 alloy_config_path: /etc/alloy/config.alloy
 alloy_environment_path: /etc/default/alloy
 
-# The apt unit owns the --storage.path argument. This is the path expected by
-# the package version current when Phase 1 was designed; target preflight must
-# confirm the installed unit before cutover (see tasks/main.yml).
+# The apt unit or its default-engine wrapper owns --storage.path. Preflight
+# verifies the installed startup contract before cutover (see tasks/main.yml).
 alloy_expected_storage_path: /var/lib/alloy/data
 alloy_http_listen_address: localhost:12345
 

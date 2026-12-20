@@ -571,22 +571,61 @@
   check_mode: false
   when: not ansible_check_mode or alloy_binary_before.stat.exists
 
+- name: Identify the executable from the Alloy unit ExecStart
+  ansible.builtin.set_fact:
+    alloy_service_exec_path: >-
+      {{ alloy_service_unit_content.stdout |
+         regex_findall('(?m)^[ \t]*ExecStart[ \t]*=[ \t]*(\S*)[^\n]*$') | last | default('') }}
+  when: not ansible_check_mode or alloy_binary_before.stat.exists
+
+- name: Read the installed Alloy wrapper when used by the unit
+  ansible.builtin.slurp:
+    src: "{{ alloy_wrapper_path }}"
+  register: alloy_wrapper_slurp
+  check_mode: false
+  when:
+    - not ansible_check_mode or alloy_binary_before.stat.exists
+    - alloy_service_exec_path == alloy_wrapper_path
+
+- name: Read the wrapper default engine command and render the managed environment
+  ansible.builtin.set_fact:
+    alloy_wrapper_content: "{{ alloy_wrapper_slurp.content | default('') | b64decode }}"
+    alloy_wrapper_run_line: >-
+      {{ (alloy_wrapper_slurp.content | default('') | b64decode) |
+         regex_findall('(?m)^[ \t]*exec[ \t]+"\$ALLOY_BIN"[ \t]+run[ \t]+[^\n]+$') | first | default('') }}
+    alloy_candidate_environment: "{{ lookup('ansible.builtin.template', role_path ~ '/templates/alloy.default.j2') }}"
+  when: not ansible_check_mode or alloy_binary_before.stat.exists
+
 - name: Require the expected apt service contract before cutover
   ansible.builtin.assert:
     that:
       - "'User=' + alloy_user in alloy_service_properties.stdout"
       - alloy_environment_path in alloy_service_unit_content.stdout
-      - alloy_binary_path in alloy_service_unit_content.stdout
-      - "'$CONFIG_FILE' in alloy_service_unit_content.stdout or alloy_config_path in alloy_service_unit_content.stdout"
-      - alloy_expected_storage_path in alloy_service_unit_content.stdout
+      - >-
+        (alloy_service_exec_path == alloy_binary_path and
+         alloy_binary_path in alloy_service_unit_content.stdout and
+         ('$CONFIG_FILE' in alloy_service_unit_content.stdout or alloy_config_path in alloy_service_unit_content.stdout) and
+         alloy_expected_storage_path in alloy_service_unit_content.stdout) or
+        (alloy_service_exec_path == alloy_wrapper_path and
+         alloy_wrapper_content is search(alloy_wrapper_binary_pattern) and
+         alloy_wrapper_run_line is search(alloy_wrapper_storage_pattern) and
+         '"$CONFIG_FILE"' in alloy_wrapper_run_line)
+      - alloy_candidate_environment is not search(alloy_otel_enabled_pattern)
       - alloy_validate_help.rc == 0
       - alloy_run_help.rc == 0
       - "'--server.http.listen-addr' in (alloy_run_help.stdout + alloy_run_help.stderr)"
     fail_msg: >-
-      Installed Alloy package contract differs from the Phase 1 assumptions.
-      Verify User, environment/config paths, --storage.path, HTTP flags, and
-      validate CLI before changing the role or approving cutover.
+      Installed Alloy package contract differs from the supported direct or
+      wrapper startup. Verify User, environment/config paths, wrapper binary,
+      default engine run command, --storage.path, HTTP flags, and validate CLI.
     quiet: true
+  vars:
+    alloy_wrapper_binary_pattern: >-
+      (?m)^[ \t]*ALLOY_BIN="\$\{ALLOY_BIN:-{{ alloy_binary_path | regex_escape }}\}"[ \t]*$
+    alloy_wrapper_storage_pattern: >-
+      [ \t]--storage\.path={{ alloy_expected_storage_path | regex_escape }}(?=[ \t]|$)
+    alloy_otel_enabled_pattern: >-
+      (?im)^[ \t]*(?:export[ \t]+)?ALLOY_OTEL_MODE[ \t]*=[ \t]*["']?(?:1|true|yes|on)["']?[ \t]*(?:[#].*)?$
   when: not ansible_check_mode or alloy_binary_before.stat.exists
 
 - name: Read the package-created Alloy account
