@@ -37,7 +37,6 @@ class Contracts(unittest.TestCase):
         text = str(recovery) + str(restore)
         self.assertNotIn('stopped', text)
         self.assertNotIn("'enabled': False", text)
-        self.assertNotIn('promtail', text.lower())
         # Copy/validate/restart/assert exceptions all reach the same stage-aware
         # rescue, while no-backup and successful recovery reach unconditional fail.
         self.assertNotIn('when', final)
@@ -74,24 +73,6 @@ class Contracts(unittest.TestCase):
         self.assertIn("'limit': '1'", query['ansible.builtin.uri']['url'])
         self.assertIn(".get('status') != 'success'", query['failed_when'])
         self.assertNotIn('alloy_loki_ready_url', str(tasks))
-
-    def test_retirement_contract(self):
-        tasks = read('remove_promtail.yml')
-        text = str(tasks)
-        self.assertNotIn('/var/lib/promtail', text)
-        self.assertNotIn('/tmp/positions.yaml', text)
-        stop = next(t for t in tasks if 'ansible.builtin.systemd_service' in t)
-        self.assertNotIn('failed_when', stop)
-        self.assertIn('not ansible_check_mode', stop['when'])
-        apt = next(t for t in tasks if 'ansible.builtin.apt' in t)['ansible.builtin.apt']
-        self.assertEqual(apt, {'name': 'promtail', 'state': 'absent', 'purge': True})
-        names = [task['name'] for task in tasks]
-        self.assertLess(names.index('Inspect the discovered positions file'),
-                        names.index('Require the discovered positions target to be a file'))
-        self.assertLess(names.index('Require the discovered positions target to be a file'),
-                        names.index('Remove only the discovered positions file'))
-        self.assertLess(names.index('Remove only the discovered positions file'),
-                        names.index('Remove the retired Promtail package'))
 
 
 if __name__ == '__main__':

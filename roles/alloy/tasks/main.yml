@@ -807,11 +807,6 @@
     - name: Recover and report the failed deployment
       ansible.builtin.import_tasks: recover.yml
 
-# Temporary removal runs only after successful arrival (or as a check prediction).
-# Outside the recovery block: removal failure must not roll Alloy back.
-- name: Remove the retired collector
-  ansible.builtin.import_tasks: remove_promtail.yml
-
 - name: Remove the successful Alloy template backup
   ansible.builtin.file:
     path: "{{ alloy_config_result.backup_file }}"

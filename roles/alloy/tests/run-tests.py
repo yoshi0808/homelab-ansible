@@ -123,16 +123,10 @@ def static_contracts():
     assert cut['block'][-1]['ansible.builtin.import_tasks'] == 'loki_arrival.yml'
     assert cut['rescue'][0]['ansible.builtin.import_tasks'] == 'recover.yml'
     assert main.index(next(t for t in main if t.get('ansible.builtin.import_tasks') == 'loki_preflight.yml')) < next(i for i,t in enumerate(main) if 'ansible.builtin.apt' in t)
-    assert main.index(next(t for t in main if t.get('ansible.builtin.import_tasks') == 'remove_promtail.yml')) > main.index(cut)
     recovery = (TASKS / 'recover.yml').read_text() + (TASKS / 'restore_previous.yml').read_text()
     assert 'state: stopped' not in recovery and 'enabled: false' not in recovery
-    assert 'promtail' not in recovery.lower()
     assert 'ansible.builtin.fail' in read('recover.yml')[-1]
-    removal = read('remove_promtail.yml')
-    assert next(t for t in removal if 'ansible.builtin.apt' in t)['ansible.builtin.apt'] == {'name': 'promtail', 'state': 'absent', 'purge': True}
-    assert '/var/lib/promtail' not in str(removal) and '/tmp/positions.yaml' not in str(removal)
-    assert next(t for t in removal if 'ansible.builtin.systemd_service' in t)['when'][0] == 'not ansible_check_mode'
-    print('PASS static placement, final failure, no fallback service, purge/check contracts')
+    print('PASS static placement, final failure, no stop or disable in recovery')
 
 
 def main():
@@ -205,16 +199,6 @@ def main():
                 outcome = ('no template backup available' if fault == 'no-backup' else 'previous Alloy configuration restored' if fault == 'success' else 'recovery failed at ' + expected)
                 run(folder, 'recovery-' + fault, tasks, variables | {'alloy_config_result': {} if fault == 'no-backup' else {'backup_file': str(backup)}}, True,
                     contains=[outcome, 'Observed active=active', 'ready=200', 'New arrival failed'])
-            discovery = read('discover_promtail_positions.yml')
-            next(t for t in discovery if 'ansible.builtin.slurp' in t)['ansible.builtin.slurp']['src'] = str(folder / 'config.yml')
-            for mode, content in [('found', 'positions:\n  filename: /fixture/positions\n'), ('missing-key', '{}'), ('null', 'positions: null'), ('malformed', '['), ('absent', None)]:
-                config = folder / 'config.yml'
-                config.unlink(missing_ok=True)
-                if content is not None:
-                    config.write_text(content)
-                expected = '/fixture/positions' if mode == 'found' else ''
-                tasks = copy.deepcopy(discovery) + [{'name': 'Assert downstream type and value', 'ansible.builtin.assert': {'that': ['alloy_retired_positions_path is string', f'alloy_retired_positions_path == "{expected}"']}}]
-                run(folder, 'positions-' + mode, tasks)
         finally:
             server.shutdown()
             server.server_close()

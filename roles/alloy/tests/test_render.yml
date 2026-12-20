@@ -22,16 +22,11 @@
       ansible.builtin.set_fact:
         alloy_test_after: "{{ lookup('ansible.builtin.template', '../templates/config.alloy.j2') }}"
 
-    - name: Compare the complete render after removing only the retired unit block
+    - name: Compare the complete render with HEAD
       ansible.builtin.assert:
         that:
           - alloy_test_before is string
           - alloy_test_after is string
           - alloy_test_after | length > 0
-          - alloy_test_before | regex_replace(alloy_test_promtail_block_pattern, '') == alloy_test_after
-          - >-
-            alloy_test_before.count('drop_counter_reason = "observability_info_debug"') ==
-            alloy_test_after.count('drop_counter_reason = "observability_info_debug"') + 1
+          - alloy_test_before == alloy_test_after
         quiet: true
-      vars:
-        alloy_test_promtail_block_pattern: '(?ms)^  stage\.match \{\n    selector[^\n]*promtail\.service.*?^  \}\n\n'
