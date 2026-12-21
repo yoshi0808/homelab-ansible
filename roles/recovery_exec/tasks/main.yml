@@ -175,7 +175,7 @@
   when: not ansible_check_mode
   tags: [destructive]
 
-- name: Deploy Codex config.toml (model + sandbox)
+- name: Deploy Codex config.toml (sandbox)
   ansible.builtin.template:
     src: codex-config.toml.j2
     dest: "{{ recovery_exec_codex_dir }}/config.toml"

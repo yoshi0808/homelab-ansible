@@ -33,7 +33,6 @@ recovery_exec_pve_probe_timeout: 5
 
 recovery_exec_codex_bin: /usr/bin/codex
 recovery_exec_codex_wrapper: /usr/local/bin/codex-exec-wrapper
-recovery_exec_codex_model: gpt-5.5
 
 # Set to false to skip target node setup (e.g. when target is unreachable, or
 # when running from a non-production controller like ansy for local-only

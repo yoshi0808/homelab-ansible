@@ -25,9 +25,6 @@ incident_inspect_workspace: /var/lib/incident-inspect/workspace
 
 incident_inspect_codex_bin: /usr/bin/codex
 incident_inspect_codex_wrapper: /usr/local/bin/codex-investigate-wrapper
-# recovery_exec_codex_model (roles/recovery_exec/defaults/main.yml) と同じ既定値。
-# 独立した変数として持つ(recovery_exec側の変更にこの値を追随させない)。
-incident_inspect_codex_model: gpt-5.5
 
 # yoshi(Semaphoreタスクプロセスと同じidentity、ADR-009 (d))だけが、
 # incident_inspect_codex_wrapper 1本に限定したsudoersでこのユーザーへ切り替えられる。
