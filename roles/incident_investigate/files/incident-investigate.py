@@ -710,6 +710,58 @@ def invoke_llm(cfg, prompt):
     return result.returncode, (response or None), raw, None
 
 
+def classify_codex_error(raw, rc):
+    """rawを転記せず、既知の診断形式を定型文に分類する。"""
+    # モデル未対応の本文はOperatorによる0.179.0の観測報告に基づく。
+    # 前後の装飾・行形式と、それ以外のパターンは実出力では未確認。
+    # stdout/stderr連結済みのrawには出所情報がない。同じ診断形式を本文や
+    # ツールが再現すると誤分類し得るが、その場合も内容は一切転載しない。
+    normalized = re.sub(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]", "", raw)
+    diagnostics = []
+    for line in normalized.splitlines():
+        match = re.match(
+            r"^(?:ERROR\s*:\s*|"
+            r"\d{4}-\d{2}-\d{2}T\S+\s+ERROR\s+(?:[\w:.-]+:\s*)?)(.*)$",
+            line,
+        )
+        if match:
+            diagnostics.append(match.group(1).lower())
+
+    statuses = []
+    auth_failed = False
+    for message in diagnostics:
+        status = re.search(r"\b(?:unexpected status(?: code)?\s*:?\s*|last status:\s*)([1-5][0-9]{2})\b", message)
+        if status:
+            statuses.append((status.group(1), message))
+        # 単なる401やrefresh失敗では認証切れにしない。明示的なHTTP応答、
+        # tokenの終端状態、再ログイン要求に限定する(一時的通信失敗は除外)。
+        if ((status and status.group(1) == "401")
+                or re.search(r"\b401\s+unauthorized\b", message)
+                or re.search(r"\brefresh token (?:has (?:already )?been |has |is |was )?(?:expired|already (?:been )?used|invalid|revoked)\b", message)
+                or re.fullmatch(r"(?:your )?access token could not be refreshed[.!]?", message)
+                or re.search(r"\blog out and sign in again\b|\bplease sign in again\b", message)):
+            auth_failed = True
+    if auth_failed:
+        return "incident-inspect の codex ログインが切れている(quory で incident-inspect として codex login --device-auth のやり直しが必要)"
+    if statuses:
+        code, message = statuses[0]
+        suffix = ""
+        if code == "429":
+            suffix = "(rate limit)"
+        elif code.startswith("5"):
+            suffix = "(サーバー側)"
+        elif code == "400" and re.search(r"\bmodel\b.*\b(?:not supported|unsupported)\b", message):
+            suffix = "(モデルが使えない)"
+        return f"codex が HTTP {code} を返した{suffix}"
+    if any(re.search(
+            r"\bthe '[^'\r\n]+' model is not supported when using codex with a chatgpt account\.",
+            message) for message in diagnostics):
+        return "codex のモデルが使えない(このアカウントで未対応)"
+    if any(re.search(r"\b(?:error sending request|stream disconnected)\b", message) for message in diagnostics):
+        return "codex が OpenAI へ接続できなかった"
+    return f"codex がエラーで終了した(rc={rc}、診断行 {len(diagnostics)} 件、種別不明)"
+
+
 # ---------------------------------------------------------------------------
 # 成果物組み立て・書き出し
 # ---------------------------------------------------------------------------
@@ -1183,12 +1235,17 @@ def process_bundle(cfg, task_id, bundle_dir):
         context_note = f"failed to write pre-fetched Semaphore context file for the LLM: {e}"
 
     prompt = build_prompt(task_id, bundle_dir, context_path)
-    llm_rc, response, _raw, llm_error = invoke_llm(cfg, prompt)
+    llm_rc, response, raw, llm_error = invoke_llm(cfg, prompt)
     if llm_error:
         parsed = None
     elif response is None:
         parsed = None
-        llm_error = f"codex invocation returned rc={llm_rc} but no response text could be extracted from its output"
+        try:
+            diagnostic = classify_codex_error(raw, llm_rc)
+        except Exception:
+            # 分類の失敗で成果物保存を失わない(IC-038)。rawや例外は転記しない。
+            diagnostic = f"codex がエラーで終了した(rc={llm_rc}、診断分類失敗)"
+        llm_error = f"codex invocation returned rc={llm_rc} but no response text could be extracted from its output; {diagnostic}"
     else:
         parsed = extract_json_object(response)
         if parsed is None:
