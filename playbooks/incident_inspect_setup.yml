@@ -39,9 +39,9 @@
 # 価値がない)は満たさない。ユーザー作成・ディレクトリ/設定/wrapper配置・
 # ACL付与・sudoers配置(`user`/`file`/`template`/`apt`/`ansible.posix.acl`)は
 # いずれもAnsible標準のcheck_modeで安全にプレビューできる。
-# roles/incident_inspect/tasks/main.yml の全taskを when: not ansible_check_mode
-# でゲートする(相互依存する検証・報告taskが後続しない一連の独立した配置の
-# ため、TS-014の個別task単位で足りる)。TS-010に照らし risk-accepted ではなく
+# 入力assertはcheckでも実行し、配置taskと配備後の試し呼びは when: not ansible_check_mode
+# でゲートする。独立した配置はtask単位、試し呼び・報告・判定はblock単位で
+# ゲートする。TS-010に照らし risk-accepted ではなく
 # check-mode-native が正しい分類(2026-07-31当時のU1実装時は条件1のみで
 # 判断していた)。詳細は docs/ai/policies/ansible_test_safety_policy.md。
 - name: Deploy incident-inspect (primary-investigation Codex runner)

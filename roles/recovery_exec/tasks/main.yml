@@ -1,4 +1,14 @@
 ---
+- name: Validate Codex model override
+  ansible.builtin.assert:
+    that:
+      - recovery_exec_codex_model_override is string
+      - recovery_exec_codex_model_override == '' or recovery_exec_codex_model_override is match('\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z')
+    fail_msg: >-
+      Codex model override must be empty or a model name of 1-64 ASCII letters,
+      digits, dots, underscores or hyphens, starting with a letter or digit.
+    quiet: true
+
 # recovery_exec: Codex runner for autonomous recovery pipeline (§4.2)
 #
 # Creates recovery-exec user, generates its three SSH keys
@@ -617,3 +627,6 @@
   when:
     - recovery_exec_setup_targets | default(true) | bool
     - inventory_hostname == 'quory'
+
+- name: Verify deployed Codex model
+  ansible.builtin.import_tasks: codex_smoke.yml

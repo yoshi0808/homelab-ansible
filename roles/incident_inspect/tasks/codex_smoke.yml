@@ -1,0 +1,44 @@
+---
+# Setup's final step: use the production wrapper without exposing Codex text.
+- name: Verify Codex through the deployed wrapper
+  when: not ansible_check_mode
+  tags: [destructive]
+  block:
+    - name: Call Codex with a fixed harmless prompt
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/timeout
+          - "300"
+          - "{{ incident_inspect_codex_wrapper }}"
+          - exec
+          - --cd
+          - "{{ incident_inspect_workspace }}"
+          - OKとだけ答えて
+        chdir: "{{ incident_inspect_workspace }}"
+      become: true
+      become_user: "{{ incident_inspect_user }}"
+      environment:
+        HOME: "{{ incident_inspect_home }}"
+      register: incident_inspect_codex_smoke
+      changed_when: false
+      failed_when: false
+      no_log: true
+
+    # Expected: stdout is the final response and stderr the startup banner
+    # (stream split not yet observed on the real host; model is searched in both).
+    # Restrict the exposed model value to one token, never arbitrary body text.
+    - name: Report Codex smoke result
+      ansible.builtin.debug:
+        msg:
+          rc: "{{ incident_inspect_codex_smoke.rc }}"
+          contains_ok: "{{ 'OK' in incident_inspect_codex_smoke.stdout }}"
+          model: >-
+            {{ ((incident_inspect_codex_smoke.stderr | regex_findall('(?m)^model: +([A-Za-z0-9][A-Za-z0-9._-]*)[ \t]*$')) + (incident_inspect_codex_smoke.stdout | regex_findall('(?m)^model: +([A-Za-z0-9][A-Za-z0-9._-]*)[ \t]*$')) + ['']) | first }}
+
+    - name: Require a successful Codex response
+      ansible.builtin.assert:
+        that:
+          - incident_inspect_codex_smoke.rc == 0
+          - incident_inspect_codex_smoke.stdout | trim | length > 0
+        quiet: true
+      no_log: true

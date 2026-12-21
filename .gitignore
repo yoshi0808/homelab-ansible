@@ -63,6 +63,7 @@ scripts/tests/*
 !scripts/tests/syslog_weekly_digest/
 !scripts/tests/incident_capture_exit_semantics/
 !scripts/tests/codex_role/
+!scripts/tests/codex_model_override/
 !scripts/tests/policy_audit_small_bundle/
 !scripts/tests/incident_investigate_codex_error/
 new-session.sh*

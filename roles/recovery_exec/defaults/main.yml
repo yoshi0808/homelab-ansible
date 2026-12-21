@@ -115,3 +115,6 @@ recovery_exec_pve_targets:
     host: pve1.internal
   - name: pve2
     host: pve2.internal
+
+# 空はCodexの既定モデルに任せる。一時的に切り替えたら空に戻す。
+recovery_exec_codex_model_override: ""

@@ -54,3 +54,6 @@ incident_inspect_yoshi_home: /home/yoshi
 # `incident_investigate_semaphore_context_dir` と**一致していなければ
 # ならない**(U1/U2の結合値)。
 incident_inspect_semaphore_context_dir: /var/lib/incident-inspect/semaphore-context
+
+# 空はCodexの既定モデルに任せる。一時的に切り替えたら空に戻す。
+incident_inspect_codex_model_override: ""

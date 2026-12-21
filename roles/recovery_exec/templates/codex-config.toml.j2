@@ -1,3 +1,6 @@
+{% if recovery_exec_codex_model_override != "" %}
+model = "{{ recovery_exec_codex_model_override }}"
+{% endif %}
 approval_policy = "never"
 
 # Sandbox: allow network (for SSH wrappers to reach targets).

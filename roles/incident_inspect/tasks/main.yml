@@ -1,4 +1,14 @@
 ---
+- name: Validate Codex model override
+  ansible.builtin.assert:
+    that:
+      - incident_inspect_codex_model_override is string
+      - incident_inspect_codex_model_override == '' or incident_inspect_codex_model_override is match('\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z')
+    fail_msg: >-
+      Codex model override must be empty or a model name of 1-64 ASCII letters,
+      digits, dots, underscores or hyphens, starting with a letter or digit.
+    quiet: true
+
 # incident_inspect: 一次調査専用ユーザー(SSH鍵ゼロ)とCodex起動口の配備。
 # quory/ansy双方に配備可能(recovery_exec_setup.ymlと同じ dev_nodes:control_nodes
 # パターン)。ターゲットノード(authy/monnie/pve1/pve2等)へは一切触れない
@@ -213,3 +223,6 @@
   become: true
   when: not ansible_check_mode
   tags: [destructive]
+
+- name: Verify deployed Codex model
+  ansible.builtin.import_tasks: codex_smoke.yml

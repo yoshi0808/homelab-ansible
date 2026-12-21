@@ -418,6 +418,9 @@ semaphore_templates_catalog:
 
   - playbook: playbooks/recovery_exec_setup.yml
     class: SEMI-SAFE
+    survey_vars:
+      - name: recovery_exec_codex_model_override
+        title: "codex model override(空=既定)"
     legacy_name: "SEMI-SAFE:Recovery exec setup"
 
   - playbook: playbooks/dev_investigate_setup.yml
@@ -446,6 +449,9 @@ semaphore_templates_catalog:
     class: SEMI-SAFE
   - playbook: playbooks/incident_inspect_setup.yml
     class: SEMI-SAFE
+    survey_vars:
+      - name: incident_inspect_codex_model_override
+        title: "codex model override(空=既定)"
   - playbook: playbooks/recovery_io_setup.yml
     class: SEMI-SAFE
   - playbook: playbooks/recovery_probe_sandbox_setup.yml

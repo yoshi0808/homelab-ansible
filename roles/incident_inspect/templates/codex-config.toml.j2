@@ -1,3 +1,6 @@
+{% if incident_inspect_codex_model_override != "" %}
+model = "{{ incident_inspect_codex_model_override }}"
+{% endif %}
 approval_policy = "never"
 
 # Sandbox (ADR-009 (c) c-3): this account only ever runs local, read-only

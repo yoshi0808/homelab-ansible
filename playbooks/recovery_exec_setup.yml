@@ -48,7 +48,7 @@
 # Ansible標準のcheck_modeで安全にプレビューできる。TS-010に照らしrisk-accepted
 # ではなくcheck-mode-nativeが正しい分類(2026-07-06当時は条件1のみで判断して
 # いた)。roles/recovery_exec/tasks/main.yml と target_setup.yml の破壊的task
-# をすべて when: not ansible_check_mode でゲートした
+# と配備後の試し呼びを when: not ansible_check_mode でゲートする。入力assertはcheckでも実行する
 # (docs/ai/reviews/check_mode_semantics/2026-07-31_013_round2_batchB2_implement.md)。
 #
 # 2026-07-11追記: 2026-07-06時点の判断は「本番影響ゼロ/軽微」を単一ホストへの
