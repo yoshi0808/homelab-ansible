@@ -345,6 +345,9 @@ Proxmox nodeへrecover wrapperを用意せず、二段検証済みread-only name
 <!-- AR-072 -->
 Codex wrapperは引数の個数・位置・値を厳密に固定し、sandbox、approval、execpolicy optionを呼出元から受け取らない。
 
+<!-- AR-105 -->
+recovery-execのCodexのモデルはcodexの既定に任せ、roleで固定しない。一時的に別のモデルを使うときは、`recovery_exec_setup.yml`のSemaphore surveyで上書きし、setupのジョブ内の試し呼びが通り、その報告するモデル名が指定と一致したことをもって切り替えの完了とする。戻したときは、既定のモデル名が報告されたことをもって完了とする。AR-072と同様に、モデルをwrapperや呼出元から受け取らず、quoryの設定ファイルを手で書き換えない。上書きしている間は`docs/ai/status.md`にその旨を置き、戻すときはsurveyを空にして同じsetupを流す。
+
 <!-- AR-073 -->
 この経路の防御層はCodex sandbox、`no_new_privileges`、target側forced command、sudoersの4つとし、tokenとSSH keyはOS file権限と専用ownerで保護する。設定層のコマンド制限を層として数えない。
 
@@ -387,3 +390,4 @@ Codex wrapperはsudo、setuid、file capabilityによる権限昇格を前提に
 | 2026-10-05 | AR-096を改訂し、log本文の固定文字列一致(文字種と長さを限定)を許した(Yoshinobu決定)。2026-07-29の導入時は本文filterを「初版に含めない、実運用で判断する」と先送りしていたものが禁止として写されていた。正規表現の禁止、AR-097〜AR-101は変更していない。AR番号の新設・退番はない。案件記録: `docs/ai/reviews/loki_text_filter/` |
 | 2026-12-20 | AR-080〜AR-082の対象に、実装が許可している検証用の`sandbox`を加えた。AR-077の自動muteの契約に、`grafana_provisioning`のmonnieへの15分を加えた。AR-022の`authorized_keys`を、実装どおり4 entry(investigate / actionと、同じinvestigate dispatchへ着地する開発側・Operatorの調査鍵)に改めた |
 | 2026-12-20 | AR-084・AR-085を実装に合わせ、経路ごとに書き分けた。reportとSlack通知を行うのはpull経路のladder各段で、pull経路のladder以外の分岐は通知だけ、push経路は`dispatch.log`とSSHの標準出力だけを残す(Yoshinobu決定)。案件記録: `docs/ai/reviews/policy_audit_small_bundle/` |
+| 2026-12-21 | AR-105を新設し、recovery-execのCodexのモデルを固定せず、一時的な切り替えは`recovery_exec_setup.yml`のsurveyだけで行うと定めた(Yoshinobu決定)。既存AR番号の改訂・退番はない。案件記録: `docs/ai/reviews/codex_model_override/` |

@@ -13,6 +13,8 @@
 
 **Semaphore 2.20.23(`docs/ai/reviews/semaphore_upgrade_2_20/`): ansy・quory とも版上げ済み、観測待ち**。2026-12-05。最初の定期ジョブ群は 2026-12-06 に9件とも成功した(`_013`)。残りは、版上げ後に最初に生じた失敗ジョブで障害捕捉の bundle が作られることの観測だけで、失敗が出るまで持ち越す。Coordinator が dispatch(`bundle-list` / `bundle-show`)で証拠を取り、揃ったら Tester の判定を経て Auditor で閉じる(requirement R6 の表)。
 
+**incident-inspect の codex モデルを `gpt-6.1-sol` へ上書き中**(`docs/ai/reviews/codex_model_override/2026-12-21_005_acceptance.md`)。2026-12-21から、Yoshinobuの判断。戻したら(IC-045)この行を消す。recovery-exec は既定のまま。
+
 ## Next(着手候補) — 工程・体制
 
 | 項目 | 内容 | 根拠 |

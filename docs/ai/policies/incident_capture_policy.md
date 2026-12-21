@@ -92,6 +92,9 @@
 <!-- IC-041 -->
 **一次調査は `状態: 調査中` を超えない。** `原因分類` タグの記入と `解決済み` への遷移は人が行う(IC-020は変わらない)。
 
+<!-- IC-045 -->
+**一次調査のLLMのモデルは固定しない。** 一時的な切り替えは`incident_inspect_setup.yml`のSemaphore surveyで行い、扱いはAR-105に従う。
+
 ## 5. LLMへ渡すものの扱い
 
 <!-- IC-016 -->
@@ -170,3 +173,4 @@
 | 2026-12-15 | **IC-008に例外を1つ追加**(Yoshinobu決定)。worktree-syncの通知は障害記録を書かない。相関するSemaphoreジョブが無く、収集器が毎回 `collection_errors` で exit 2 になっていた(11-01以降45件中44件)。他の通知経路と収集器の判定は変えない。経緯は `docs/ai/memory/incidents/2026-09-01_incident-capture-exit2-recurrence.md`。IC番号の新設・退番はない |
 | 2026-12-20 | `reports/` 直下への書込禁止から、事実と合わない理由の文(「パッチ適用ゲートの入力がある」。適用可否は直前のre-dry-runで決まり、`reports/` のファイルはゲートの入力ではない)を外した。禁止そのものは変えていない。IC-026の「`recovery.io` allowlist」を、実在する`recovery_exec_targets`(AR-027)に改めた |
 | 2026-12-20 | IC-010から「タスク結果の件数を変えない」を外し、捕捉の分の件数の増加(正常時の`ok`、捕捉失敗時の`rescued`・`failed`)を受け入れると改めた。終了コードと所要時間を変えないことは維持する。2026-07-27の実装以来の実態に合わせたもの(Yoshinobu決定)。IC-037(一次調査の起動)は件数も変えない独自の規律として残し、IC-010を適用するという括弧書きだけを外した。案件記録: `docs/ai/reviews/policy_audit_small_bundle/` |
+| 2026-12-21 | IC-045を新設し、一次調査のLLMのモデルを固定せず、一時的な切り替えは`incident_inspect_setup.yml`のsurveyだけで行うと定めた(Yoshinobu決定、AR-105と同じ扱い)。既存IC番号の改訂・退番はない。案件記録: `docs/ai/reviews/codex_model_override/` |
