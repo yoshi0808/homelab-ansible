@@ -2,14 +2,12 @@
 # Build schedule write-set counts before template writes. Missing template ids
 # for templates planned in this same run are represented only in this plan;
 # schedules_read.yml resolves their real ids after template POSTs.
-- name: Add planned template creations to the planning-only resolution set
+# Templates the catalog renames (a class change rewrites the name prefix) are
+# resolved by their new name, with the id of the existing object.
+- name: Add planned template creations and renames to the planning-only resolution set
   ansible.builtin.set_fact:
     semaphore_schedules_plan_templates: >-
-      {%- set out = semaphore_templates_observed | list -%}
-      {%- for planned in semaphore_templates_diff.new -%}
-        {%- set _ = out.append({'id': -(loop.index), 'name': planned.target.name}) -%}
-      {%- endfor -%}
-      {{ out }}
+      {{ semaphore_templates_observed | semaphore_templates_planned_view(semaphore_templates_diff, true) }}
 
 - name: Preflight schedule write-set planning against observed and planned templates
   ansible.builtin.set_fact:

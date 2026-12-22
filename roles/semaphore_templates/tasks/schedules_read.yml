@@ -40,6 +40,14 @@
       停止します。
     quiet: true
 
+# Under --check the template apply did not run, so a template the catalog
+# renames still carries its old name here. Overlay the planned renames so the
+# schedule that names the new template resolves to the same id. New templates
+# are not overlaid: under --check they keep the R10 two-step rule.
 - name: Set the fresh observed-templates fact (R10 — schedules resolve against this, not read.yml's pre-apply snapshot)
   ansible.builtin.set_fact:
-    semaphore_schedules_observed_templates: "{{ _semaphore_schedules_templates_list.json }}"
+    semaphore_schedules_observed_templates: >-
+      {{ (_semaphore_schedules_templates_list.json
+          | semaphore_templates_planned_view(semaphore_templates_diff, false))
+         if ansible_check_mode
+         else _semaphore_schedules_templates_list.json }}

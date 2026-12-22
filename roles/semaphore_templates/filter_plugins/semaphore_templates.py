@@ -392,6 +392,35 @@ def semaphore_templates_reconcile(catalog, observed):
     }
 
 
+def semaphore_templates_planned_view(observed, diff, include_new=True):
+    """Template list as it will look after this run's template apply.
+
+    Schedules name their template (``semaphore_schedules_catalog`` entry
+    ``template``), so resolving a schedule against the pre-apply list fails
+    whenever the catalog renames a template (e.g. a class change rewrites
+    the ``"{class}: "`` prefix). This view replaces each ``changed`` row's
+    name with its ``after.name``; ids stay those of the existing objects.
+    With ``include_new`` it also appends each planned creation with a
+    negative placeholder id (planning only -- the real id exists only after
+    the POST).
+
+    Rows are copied; ``observed`` is not modified.
+    """
+    renamed = {}
+    for item in diff.get('changed', []):
+        renamed[item['id']] = item['after']['name']
+    out = []
+    for row in observed:
+        copy = dict(row)
+        if row.get('id') in renamed:
+            copy['name'] = renamed[row['id']]
+        out.append(copy)
+    if include_new:
+        for idx, item in enumerate(diff.get('new', [])):
+            out.append({'id': -(idx + 1), 'name': item['target']['name']})
+    return out
+
+
 def semaphore_templates_orphan_baseline_diff(orphans, baseline):
     """Validate and compare normalized orphan identities as a sorted list."""
     errors = []
@@ -486,6 +515,7 @@ class FilterModule(object):
         return {
             'semaphore_templates_render_name': semaphore_templates_render_name,
             'semaphore_templates_reconcile': semaphore_templates_reconcile,
+            'semaphore_templates_planned_view': semaphore_templates_planned_view,
             'semaphore_templates_orphan_baseline_diff': semaphore_templates_orphan_baseline_diff,
             'semaphore_reconcile_marker_freshness': semaphore_reconcile_marker_freshness,
             'semaphore_reconcile_marker_actual': semaphore_reconcile_marker_actual,
