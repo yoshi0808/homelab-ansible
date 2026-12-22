@@ -15,6 +15,20 @@
 
 **incident-inspect の codex モデルを `gpt-6.1-sol` へ上書き中**(`docs/ai/reviews/codex_model_override/2026-12-21_005_acceptance.md`)。2026-12-21から、Yoshinobuの判断。戻したら(IC-045)この行を消す。recovery-exec は既定のまま。
 
+**本番の観測待ち(実装・配備済み)**。観測が揃ったら、それぞれAuditorで閉じる。見る項目は各案件の記録が正本。
+
+| いつ | 何を見るか | 案件(`docs/ai/reviews/` 配下) |
+|---|---|---|
+| 12/25 dry-run、12/26 weekly full、12/28 restore verify | Proxmoxの判定・検査・cleanup・通知 | `proxmox_audit_remainder/2026-12-20_001_plan.md` |
+| 12/26 07:15の月次通知、次にrebootが要ったnightly、次回のcert_renew_quory | 通知の送信とstate、ジョブの結果 | `policy_audit_small_bundle/2026-12-20_001_plan.md` §4 |
+| 次に失敗ジョブが出たとき | 一次調査がcodexで動くこと、codexのエラー表示 | `codex_model_unpin/2026-12-21_006_acceptance.md`、`incident_investigate_codex_error/2026-12-21_001_plan.md` |
+
+**月次Knowledge振り返りのきっかけの通知を、ansyのtimerからClaude Duetへ移す**(Yoshinobu判断、2026-12-22)。Duetへの登録は済み(毎月26日 08:12、29日に未完了なら再通知)。リポジトリとansyのtimerは未変更。
+
+1. 12/26に、ansyのtimerの通知(07:15)とDuetの通知(08:12)が両方届いたことを確かめる。**Duetの通知を確かめるまでtimerを止めない**(IC-043)。
+2. 確かめたら撤去する: `roles/knowledge_review`、`playbooks/knowledge_review.yml`、`playbooks/knowledge_review_timer.yml`、`scripts/tests/policy_audit_small_bundle/` のF21のテスト、`deployment_drift_check_units` のtimerの行、`playbooks/README.md` とカタログのコメントの記述、ansyのunit。`docs/ai/memory-classification.md` の「起動はtimerが行う」と期日の正本の段落、MEMORY.md先頭の期日も直す。
+3. 同時に出すPolicy改訂案(未承認): IC-043へ「通知はDuetの毎月のタスクが担う。移行先の通知が届いたことを確かめてから元を止める」を足す。IC-044を「見直しでは、前回の見直し以降に増えた障害バンドルを数える」へ変え、どこまで見たかは `docs/ai/memory/knowledge-review-log.md` に残す。
+
 ## Next(着手候補) — 工程・体制
 
 | 項目 | 内容 | 根拠 |
