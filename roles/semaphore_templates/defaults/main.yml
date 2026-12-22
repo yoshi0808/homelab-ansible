@@ -143,16 +143,15 @@ semaphore_templates_catalog:
     class: SEMI-SAFE
     legacy_name: "SEMI-SAFE: Ubuntu nightly reboot if required"
 
-  # R8既知の食い違い1/2: apt-get updateでパッケージリストを更新するため
-  # 厳密にはread-onlyではないが、パッケージ状態は変わらない
+  # R8既知の食い違い1/2: tester-gateは実patchが無いことからsafe-readonly
+  # だが、apt-get updateでパッケージ情報をダウンロードする書き込みがある
+  # ため、classはSEMI-SAFEとする(2026-12-22 Yoshinobu決定)。
   # tester-gateはplaybooks/proxmox_patch_dryrun.ymlのヘッダを参照。
-  # 現在のSemaphore上はSEMI-SAFEだが、このカタログではSAFEへ是正する
-  # (次回適用でclassが変わる — R6の差分に現れる)。
   - playbook: playbooks/proxmox_patch_dryrun.yml
-    class: SAFE
+    class: SEMI-SAFE
     class_reason: >-
-      apt-get updateでパッケージリストを更新するため厳密にはread-onlyでは
-      ないが、パッケージ状態は変わらない。
+      apt-get updateでパッケージ情報をダウンロードする書き込みがあるため
+      SEMI-SAFE。パッケージ状態は変わらない。
     legacy_name: "SEMI-SAFE: Proxmox patch dry-run"
 
   # --- Proxmoxパッチ・退避系 ------------------------------------------------
@@ -858,12 +857,6 @@ semaphore_schedules_catalog:
   # 値の出所と検証の手順は第2バッチと同じ(ansyから取得し、quoryの`--check`で
   # 差分が出ないことを確認してから適用する)。
   #
-  # **`SEMI-SAFE: Proxmox patch dry-run weekly`が指すtemplateは`SAFE: Proxmox
-  # patch dryrun`である。** schedule名の接頭辞とtemplateの分類が食い違って
-  # 見えるが、誤りではない — template側の分類を2026-08-04にSEMI-SAFEからSAFEへ
-  # 是正したとき、schedule名は当時のまま残った。**renameは全フェーズで非対応
-  # (R2/R20)なので、ここは実物どおりに転記する。**
-  #
   # これで残るはUN-SAFEの`Proxmox Weekly Full Patch`1件だけになる。19件目を
   # 足す差分が、そのまま「本番の週次フルパッチをカタログ管理下に入れる」という
   # 提案になるよう、意図的に最後の単独バッチへ回している。
@@ -934,7 +927,7 @@ semaphore_schedules_catalog:
       environment: "{}"
 
   - name: "SEMI-SAFE: Proxmox patch dry-run weekly"
-    template: "SAFE: Proxmox patch dryrun"
+    template: "SEMI-SAFE: Proxmox patch dryrun"
     cron: "30 17 * * 5"
     active: true
     task_params:
