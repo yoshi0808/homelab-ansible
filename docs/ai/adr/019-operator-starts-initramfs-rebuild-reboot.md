@@ -26,7 +26,7 @@ Yoshinobu の決定(2026-12-13)により、initramfs の作り直しと再起動
 - **quory は最後にする。** quory は job の中で再起動を約60秒後に予約し、job は予約までで成功として終える。再起動で Operator のセッションも切れる。起き直したあと Yoshinobu が Operator を起動し直し、Operator は同じ wrapper で `phase=post` を起動して結果を報告する。
 - **トークンは専用の Semaphore ユーザー(project role `task_runner`)のもので(`~/.semaphore/initramfs-reboot-token`)、ADR-018 のトークンとも guest トークンとも別に発行し、別に失効できる。** Operator はトークンを読めず、wrapper は呼ぶたびに確認画面を通る(Claude Code の権限設定の ask)。
 - **playbook の gate は playbook が持つ。** `90-no-network.conf` の確認、initrd の中身の検査(不合格なら再起動しない)、quory の qnetd の確認、authy / monnie の mute、事後確認は、起動の経路によって変わらない。
-- **広げるのはこのテンプレート1つだけである。** Operator に sudo は許さない。ほかのテンプレートの起動、再実行、停止、schedule の変更は行わない。人が Semaphore で直接起動する経路はそのまま残す。
+- **広げるのはこのテンプレート1つだけである。** Operator に sudo は許さない。ほかのテンプレートの起動、再実行、停止、schedule の変更は行わない。人が Semaphore で直接起動する経路はそのまま残す。(2026-12-22 に ADR-020 が、SAFE / SEMI-SAFE のテンプレートの起動・再実行・停止を Operator に許した。UN-SAFE のうち Operator が扱うのは、今も ADR-018 とこの ADR の2つだけである。このテンプレートの job の停止は、確認画面を通して行ってよいと改めた。)
 - authy は再起動のあとで、人が Wi-Fi 認証を確かめるまで次のノードへ進まない。
 
 規範は `docs/ai/policies/execution_boundary_policy.md` EXEC-060、役割は `docs/ai/roles/operator.md`、手順は quory 側の runtime の `AGENTS.md` と `CONNECTIONS.md` に置く。

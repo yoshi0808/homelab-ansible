@@ -76,7 +76,7 @@
 | `git commit` / `git push` | **Yoshinobuの明示承認を会話で得てCoordinatorが実行する。既定はcommitとpushを1つの承認単位とし、続けて実行する**(Yoshinobu決定、2026-09-05、承認経路の明確化2026-09-08)。**commitで止めるのは、Yoshinobuが明示したときか、よほど大規模な変更のときだけである。** 実行前にstageした内容の分類とcommitメッセージ案を提示する。Yoshinobuがその提示後に依頼または了承したことを実行権限とし、CLIの追加承認UIを権限の根拠にしない。**subagentは承認の有無にかかわらず行わない。** |
 | Policy本文の改訂、要件段階で未許可の破壊的操作、復旧不能なデータ削除、安全境界そのものの変更 | 常にYoshinobuへ上げる |
 | **保護対象ホスト**への非冪等操作でYoshinobu承認済みscope内のもの | Coordinatorが着手前に計画を確認し承認。scope外/不明なら停止してYoshinobuへ。**このうち `pve1` / `pve2` / `authy` / `sophos-fw` へは到達手段が無く、次行が優先する** — 届かない要求に発火しても無害であり、認証情報が復活したとき意図が生き残るため、行そのものは残す |
-| **到達手段が無いホスト** | **承認の対象ではない。届かない。** 配備・適用が要るときはquoryのSemaphore(Yoshinobu起動)へ回す |
+| **到達手段が無いホスト** | **承認の対象ではない。届かない。** 配備・適用が要るときはquoryのSemaphoreへ回す。SAFE / SEMI-SAFEのテンプレートはquoryのOperatorが起動し、それ以外の起動の扱いはEXEC-060に従う |
 | **上記以外のホスト**への非冪等操作 | **確認不要**。Coordinatorが判断し実施、事後報告 |
 | 冪等な操作カタログへの追加(allowlist等) | 事前承認不要。追加した事実と内容を事後報告。Codexからも呼べるカタログの場合はその旨明記 |
 | systemd timer/serviceの有効化・無効化等、**Policyに関わらず**逆操作で戻せる運用切替 | Coordinatorが判断し実施、事後報告 |
@@ -127,10 +127,21 @@
 ## 5. ライフサイクル・処理フロー
 
 <!-- EXEC-060 -->
-**人間の判断を求める入口を増やさない。** ansyでYoshinobuへ確認する実行操作は `git` の確定だけとし、本番実行の承認はquory側で押す。判断を要しない確認が混ざるとゲートは薄まる。`git` の確定は会話上の明示承認、quory側の本番実行はSemaphoreの操作をそれぞれ根拠とし、同じ判断への追加UI確認を必須にしない。**例外として、Ubuntu月次apply(`ubuntu_vm_patch_policy.md` UV-095、ADR-018)と、initramfsの作り直しと再起動(ADR-019)は、quoryのOperatorの確認画面でのYoshinobuの承認を根拠に、Operatorが専用のwrapperで1台ずつ起動してよい。****方針・採否・安全境界の変更をYoshinobuへ確認することは、ここでいう実行操作の入口に当たらない。**
+**人間の判断を求める入口を増やさない。** ansyでYoshinobuへ確認する実行操作は `git` の確定だけとする。判断を要しない確認が混ざるとゲートは薄まる。`git` の確定は会話上の明示承認を根拠とし、同じ判断への追加UI確認を必須にしない。**方針・採否・安全境界の変更をYoshinobuへ確認することは、ここでいう実行操作の入口に当たらない。**
+
+**quory側の本番実行は、テンプレートのclassで扱いが分かれる**(ADR-020)。
+
+- **SAFE / SEMI-SAFE**: quoryのOperatorが承認なしで起動・再実行・停止し、事後にチャットで報告する。再実行は同じテンプレート・同じ変数での新しいタスクとして行い、承認なしの再実行は失敗1件につき1回までとする。
+- **UN-SAFE**: Operatorが起動してよいのは、ADRで1つずつ足したもの(ADR-018のUbuntu月次apply、ADR-019のinitramfsの作り直しと再起動)だけである。Operatorの確認画面でのYoshinobuの承認を根拠に、専用のwrapperで1台ずつ起動する。停止も確認画面を通す。
+- **カタログの反映**: `Semaphore templates setup`(reconcile)もSAFE / SEMI-SAFEと同じく、Operatorが承認なしで流す。承認はカタログのcommit / pushと、分類を決めるとき(EXEC-062)に済んでいる。
+- **Operatorが扱わないもの**: Semaphoreのupgrade / rollback、Proxmoxのpatch apply / evacuate / restore、Recovery系のmanual layer、Prometheusのupdate / rollback、SANDBOX、scheduleの変更(Operatorが自分の判断でscheduleを書き換えること。承認済みのカタログを反映することは含まない)。これらと、ADRで足していないUN-SAFEは、YoshinobuがSemaphoreで押す。
+- **Operatorはansibleを直接実行しない。** 起動はSemaphoreのテンプレート経由だけで行う。
 
 <!-- EXEC-061 -->
 迷ったら上げてよい。ただし必ず推奨を添える。**既に推奨済みの事項へ同意の再確認を求めない。**
+
+<!-- EXEC-062 -->
+**Semaphoreテンプレートのclassは、Yoshinobuが決める。** テンプレートを新しく作るとき、classを変えるときは、毎回Yoshinobuに分類を伺う。AIは案を出して待ち、自分で決めない。classの定義の正本は `roles/semaphore_templates/defaults/main.yml` のヘッダである。
 
 ## 6. 通知方針
 
@@ -153,6 +164,7 @@
 
 | 版 | 日付 | 内容 |
 |---|---|---|
+| v1.14 | 2026-12-22 | ADR-020に合わせて改めた(Yoshinobu決定)。EXEC-060で、quory側の本番実行の扱いをテンプレートのclassで分けた。SAFE / SEMI-SAFEはOperatorが承認なしで起動・再実行・停止して事後に報告する。UN-SAFEはADR-018 / 019で足したものだけを、確認画面の承認のあとで起動する。`Semaphore templates setup`(reconcile)もOperatorが承認なしで流すとした。Operatorが扱わないものを列挙し、そのうちscheduleの変更は、Operatorが自分の判断でscheduleを書き換えることを指すとした。ansibleの直接実行を禁じた。EXEC-030の「到達手段が無いホスト」行の「Yoshinobu起動」を、EXEC-060への参照に改めた。EXEC-062を新設し、classはYoshinobuが決め、AIは案を出して待つと定めた。EXEC番号の退番はない。 |
 | v1.13 | 2026-12-20 | EXEC-053を新設した(Yoshinobu決定)。Yoshinobuは判断と承認を担い、本番の管理上必要な作業はquoryのOperatorへ依頼する。Operatorに手段が無ければ手段を足す開発案件とし、Yoshinobuの手作業はトラブル対応に限る。あわせてEXEC-052の`sandbox`行の「Coordinator経由でYoshinobuへ回す」を、Operatorにも手段が無いため「手段を足す開発案件とする」へ改めた。 |
 | v1.12 | 2026-12-13 | EXEC-060の例外へ、initramfsの作り直しと再起動(ADR-019)を足した(Yoshinobu決定)。Ubuntu月次applyと同じく、Operatorが確認画面での承認のあとで専用wrapperから1台ずつ起動する。ほかの本番実行の根拠は変えていない。EXEC番号の新設・退番はない。 |
 | v1.11 | 2026-12-12 | EXEC-060へ、Ubuntu月次applyはquoryのOperatorの確認画面でのYoshinobuの承認を根拠にOperatorが起動してよい、という例外を足した(Yoshinobu決定、ADR-018、UV-095)。ほかの本番実行の根拠は変えていない。EXEC番号の新設・退番はない。 |

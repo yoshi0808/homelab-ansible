@@ -61,6 +61,14 @@ quory 側の鍵を、ansy と同じ判断で消してはならない義務の正
 
 ADR-019。wrapper `bin/semaphore-initramfs-reboot`(operator-runtime)がテンプレート `UN-SAFE: Initramfs rebuild reboot` を1台分だけ起動する。トークンは専用ユーザーの `task_runner` のもので、`~/.semaphore/initramfs-reboot-token` に置き、上の2つのトークンとは別に発行・失効する。roleがテンプレート単位に絞れないこと、ほかの用途へ流用しないことは上の節と同じ。
 
+## OperatorがSAFE / SEMI-SAFEのテンプレートを起動・再実行・停止するトークン(2026-12-22)
+
+ADR-020。operator-runtimeのwrapper `semaphore-run` / `semaphore-rerun` / `semaphore-stop` が、許可リストに載ったテンプレートだけを扱う。許可リストの正本はoperator-runtimeにある。
+
+- トークンは専用のSemaphoreユーザーの `task_runner` のもので、guestトークンとも、上の2つ(Ubuntu月次apply / initramfs)のトークンとも別に発行し、別に失効できる。Operatorはトークンを読めない。
+- **このトークンもテンプレート単位に絞れない。** 漏れると、UN-SAFEやOperatorが扱わないテンプレートも起動できる。範囲を絞っているのはwrapperの許可リストである。ほかの用途へ流用しないことは上の節と同じ。
+- **再実行は、同じテンプレート・同じ変数での新しいタスクとして起動する。** 過去のタスクのrelaunchは古いcommitを固定する(`docs/ai/context/operations/code-delivery-to-production.md` §3.1)。
+
 ## UIは新しいテンプレートを即座に表示しない(2026-08-05 Yoshinobu実測)
 
 **APIで作成したテンプレートは、一度ログアウトするまでUIの一覧に現れない。** 作成自体は成功しており、DBにもAPIにも入っている。
@@ -105,7 +113,7 @@ ADR-019。wrapper `bin/semaphore-initramfs-reboot`(operator-runtime)がテンプ
 
 - Semaphore UIからの起動も本番操作である。job templateに`--check`や安全用extra variablesがあるという推測だけで変更系playbookを実行しない。playbook先頭の`tester-gate`と実際のtemplate設定を確認する。
 - `cert_renew.yml`は`check-mode-native`であり、`--check`では更新要否とCA鍵の確認だけを行い、鍵生成・配布・再起動は行わない。`cert_renew_quory.yml`は`risk-accepted`であり、`--check`では各変更playのpre_tasksで停止する。通常のdry-runと同一視しない。
-- Semaphoreのtemplate、schedule、secret、UI設定を変更する作業はリポジトリ編集とは別の外部状態変更であり、人間の明示依頼なしに行わない。
+- Semaphoreのtemplate、schedule、secret、UI設定を変更する作業はリポジトリ編集とは別の外部状態変更であり、人間の明示依頼なしに行わない。例外は、commit / push済みのカタログをquoryのOperatorが`Semaphore templates setup`で反映することだけである(ADR-020)。
 - private key、password、token、secret変数の値をjob log、Context、レビュー文書へ転載しない。
 - IPアドレス、VLAN ID、VM IDを記載せず、inventory名またはFQDNで表す。
 

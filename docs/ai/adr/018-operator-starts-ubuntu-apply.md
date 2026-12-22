@@ -27,7 +27,7 @@ Yoshinobuの決定(2026-12-12)により、Ubuntu月次applyはYoshinobuの承認
 - **起動はquory上のwrapper `bin/semaphore-ubuntu-apply <node>`(operator-runtime)だけが行う。** applyテンプレートを1台分、`node`と`ubuntu_vm_full_upgrade_confirm`に同じノード名を入れて起動する。ほかのテンプレート、ノード、変数は受け付けない。inspectかapplyのjobが動いている間、直近のinspectがsuccessでないとき、35日より古いときは起動しない。
 - **トークンは専用のSemaphoreユーザー(project role `task_runner`)のもので、guestトークンと別に発行し、別に失効できる。** Operatorはトークンを読めず、wrapperは呼ぶたびに確認画面を通る(Claude Codeの権限設定のask)。
 - **playbookのgateは変えない。** single-nodeと確認文字列、healthcheckとsimulationの再実行、BLOCKED / MAJOR_UPGRADE_DETECTEDの拒否、authy / monnieの自律復旧muteは、これまでどおりplaybookが行う。
-- **広げるのはこの1つだけである。** Operatorはほかのテンプレートを起動しない。schedule、再実行、停止も行わない。
+- **広げるのはこの1つだけである。** Operatorはほかのテンプレートを起動しない。schedule、再実行、停止も行わない。(2026-12-22にADR-020が、SAFE / SEMI-SAFEのテンプレートの起動・再実行・停止をOperatorに許した。UN-SAFEのうちOperatorが扱うのは、今もこのADRとADR-019の2つだけである。このADRのapplyのjobの停止は、確認画面を通して行ってよいと改めた。)
 - 人がSemaphoreで直接起動する経路はそのまま残す。
 
 規範は `docs/ai/policies/ubuntu_vm_patch_policy.md` UV-095と `docs/ai/policies/execution_boundary_policy.md` EXEC-060、手順は `docs/ai/context/operations/ubuntu-vm-patch.md`「Manual apply」とquory側のruntimeの`AGENTS.md`に置く。

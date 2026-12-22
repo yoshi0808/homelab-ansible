@@ -29,12 +29,14 @@
 #
 # --- class の決め方(2026-08-04 Yoshinobu確認) -----------------------------
 #
-# **軸は「押したときにサービスが受ける影響の大きさ」ひとつである。**
-# 元に戻しやすいかどうかは決め手にしない — 戻すのが大変でも、サービスが
-# 止まらないなら SEMI-SAFE である(実例: codex update check)。
+# **軸は「押したときにサービスが受ける影響」である。** どの class に置くかは
+# Yoshinobu が決める(execution_boundary_policy.md EXEC-062)。
+# 元に戻しやすいかどうかは決め手にしない — 戻すのが大変でも、致命的でない
+# なら SEMI-SAFE である(実例: codex update check)。
 #
 #   SAFE       押しても本番の状態が変わらない。観測・診断・シミュレーション
-#   SEMI-SAFE  状態は変わるが、サービスへの影響が小さい。大きくトラブらない
+#   SEMI-SAFE  書き込みはあるが、致命的でないとYoshinobuが判断したもの
+#              (例: パッチ情報のダウンロード)
 #   UN-SAFE    サービスに大きく影響しうる。停止・再起動・移行・パッチ適用
 #   SANDBOX    対象が sandbox に固定されており、本番へ触れない
 #
@@ -42,9 +44,18 @@
 # `tester-gate` は「Testerがどう実行してよいか」を表す。両者が食い違う
 # エントリには `class_reason` を1行持たせる(R8)。
 #
-# 新しいplaybookを足す人へ: このカタログにエントリを足す差分そのものが、
-# 分類の提案である。**分類の承認はcommitの承認、ボタンになるのはreconcileを
-# 流したとき**の2段階で、どちらもYoshinobuが行う。
+# **class は、quory の Operator が承認なしで押してよいかの境界でもある**
+# (ADR-020、execution_boundary_policy.md EXEC-060)。SAFE / SEMI-SAFE は
+# Operator が承認なしで起動・再実行・停止する。UN-SAFE は ADR で足したもの
+# だけを承認つきで起動する。
+#
+# 新しいplaybookを足す人へ: テンプレートを足すとき、class を変えるときは、
+# **毎回 Yoshinobu に分類を伺う**(EXEC-062)。AI は案を出して待ち、自分で
+# class を決めない。このカタログにエントリを足す差分は、その案を形にした
+# ものである。**分類はcommitの承認で決まり、承認はYoshinobuが行う。**
+# Semaphoreにテンプレートとして現れるのはreconcile(Semaphore templates
+# setup)を流したときで、これは作業であり、quoryのOperatorが承認なしで流す
+# (ADR-020)。
 #
 # --- フィールドの意味 -----------------------------------------------------
 # playbook:     playbooks/*.yml の相対パス(必須)
