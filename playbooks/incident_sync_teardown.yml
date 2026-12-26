@@ -14,9 +14,8 @@
 #   - reports/incidents/quory/ (the historical mirror copy itself). That is
 #     data, not mechanism, and R14b's retirement is of the sync machinery,
 #     not of already-synced evidence. It is left in place as a frozen
-#     snapshot; no new bundles will land there going forward (see
-#     roles/knowledge_review's incident_metrics.yml, which now reads bundle
-#     counts live from quory via dispatch instead of this mirror).
+#     snapshot; no new bundles will land there going forward (bundles are
+#     read live from quory via the read-only dispatch instead of this mirror).
 #   - the quory-side bundle originals (reports/incidents/ on quory itself) —
 #     those were never part of incident_sync's own footprint; incident_sync
 #     only ever read them (I-14, "転送は元の証拠を書き換えない").

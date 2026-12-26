@@ -78,10 +78,8 @@ def semaphore_templates_button_names(catalog, playbook):
     and renders; it makes no decision about what an empty or multi-item
     result means. The caller (deployment_drift_check's report.yml) decides:
     0 matches falls back to the pre-existing `ansible-playbook ... -l ...`
-    line (the finding's playbook has no Semaphore button at all — e.g.
-    playbooks/knowledge_review_timer.yml, an ansy timer with no Semaphore
-    counterpart), and more than 1 lists every candidate rather than guessing
-    which variant the operator wants (R10-a, requirement
+    line (the finding's playbook has no Semaphore button at all), and more
+    than 1 lists every candidate rather than guessing which variant the operator wants (R10-a, requirement
     2026-08-04_008_requirement_p1.md).
     """
     return [

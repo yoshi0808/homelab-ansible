@@ -553,14 +553,6 @@ semaphore_templates_catalog:
   #     §6.2「OQ3(ブートストラップ) — 除外する」参照
   #   - playbooks/cert_renew_quory.yml: quory自身のsystemd timerから実行。
   #     ヘッダに「semaphore再起動を含むためsemaphoreからは実行しない」と明記
-  #   - playbooks/knowledge_review.yml: ansyのsystemd timerから実行。ヘッダに
-  #     「Semaphoreからは実行しない(Coordinatorのauto-memoryがansyにしか
-  #     無いため)」と明記
-  #   - playbooks/knowledge_review_timer.yml: ansy(dev_nodes)専用のunit配備。
-  #     ヘッダの「実行: ansible-playbook playbooks/knowledge_review_timer.yml」
-  #     のとおりansy自身から直接流す運用で、Semaphore経由の運用ではない
-  #     (Semaphoreから到達できるか自体は未確認だが、ansyから直接流せる以上
-  #     ボタンの要否には影響しない)
   #   - playbooks/incident_investigate_notify.yml: incident-investigate.py
   #     (quory)が `-e @<queue-file>.json` で呼ぶ。ヘッダの「Required extra
   #     vars」(iv_semaphore_task_id / iv_report_path)を先頭taskがassertする

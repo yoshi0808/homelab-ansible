@@ -112,13 +112,13 @@ Policy または Skill (該当業務のPolicyファイル新設・改訂、ま�
 1. **auto-memory側**: 残っている状態記述(「残:」「将来課題」「完了済み」)をrepoの現物と突き合わせ、①既に解決しているもの、②`docs/ai/status.md`へ移すべきもの、③影響先のコードやContextへ書くべきもの、に仕分ける。**auto-memoryは状態を持たない**のが到達点であり、月次はその漏れを回収する場である。
 2. **`docs/ai/status.md`自身**: 各行の検証手段を実際にたどり、記述が現物と合っているかを確かめる。このファイルの更新トリガはCoordinatorセッション内の3イベントだけなので、**セッションを経由せずに現実が変わった場合**(Yoshinobuが手動で片付けた、外部システムの状態が変わった)は誰も気づかない。月次がその唯一の周期的な検知点である。
 
-**起動はtimerが行う。** `roles/knowledge_review`が配置する`ansible-knowledge-review.timer`が毎月26日にansyで発火し、`playbooks/knowledge_review.yml`がきっかけの通知を出す。振り返り自体は人がCoordinatorとの対話セッションで行う。
+**きっかけの通知はClaude Duetの毎月のタスクが出す**(毎月26日)。振り返り自体は人がCoordinatorとの対話セッションで行う。
 
-**期日の正本はCoordinatorのMEMORY.md先頭の1行**であり続ける。**この行の日付はtimerが通知のときに翌月へ進める**(`playbooks/knowledge_review.yml`)。したがってこの行は実施の証拠にならない。**実施の記録は`docs/ai/memory/knowledge-review-log.md`の節である。** 二重管理を避けるため、期日を他所へ書かない。
+**期日は毎月26日である。** 通知が届いたことは実施の証拠にならない。**実施の記録は`docs/ai/memory/knowledge-review-log.md`の節である。**
 
 **書き出し先**: `docs/ai/memory/`・`docs/ai/context/`・`skills/`・`docs/ai/status.md`。`docs/ai/policies/`本文の改訂はYoshinobuの領域であり、必要なら提案として起こす。**状態の突合で見つかった差分は、その場で`docs/ai/status.md`へ反映する。**
 
-**測定値は`docs/ai/memory/knowledge-review-log.md`へ1節足す。** 後から計算し直せないため、この系列でしか対応の有効性を判定できない。**まず前回の節の「次月に見るもの」を開いて突き合わせるところから始め**、最後に今回の節を書く。値は着手時に測る(振り返り自身が動かす前の状態が系列になる)。**判断はそこへ書かず、行き先を指す** — やることは`docs/ai/status.md`、やらないことは`docs/ai/memory/decisions/rejected-proposals.md`、原因の断定は`docs/ai/memory/decisions/`の個別ファイル。
+**測定値は`docs/ai/memory/knowledge-review-log.md`へ1節足す。** 後から計算し直せないため、この系列でしか対応の有効性を判定できない。**まず前回の節の「次月に見るもの」を開いて突き合わせるところから始め**、最後に今回の節を書く。値は着手時に測る(振り返り自身が動かす前の状態が系列になる)。**障害バンドルは毎回数える**(IC-044): `bundle-list` の件数、前回の節が記録した最新のバンドルIDより後に増えた件数、最古のバンドルの保持期限までの残り日数を測定値に入れ、今回見た最新のバンドルIDを残す。**判断はそこへ書かず、行き先を指す** — やることは`docs/ai/status.md`、やらないことは`docs/ai/memory/decisions/rejected-proposals.md`、原因の断定は`docs/ai/memory/decisions/`の個別ファイル。
 
 **Context陳腐化チェックも行う。** 上記3系統(Incident/auto-memory/工程往復案件)とは別軸で、`docs/ai/context/system/`・`docs/ai/context/operations/`・`docs/ai/context/ansible/repository-overview.md`が`roles/`・`playbooks/`・`inventories/homelab/`の現物と整合しているかを検査する。手順は次の4つ。
 

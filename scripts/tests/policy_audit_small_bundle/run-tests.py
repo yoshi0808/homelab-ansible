@@ -2,12 +2,11 @@
 """Local regression fixtures extracted from production tasks; no real targets.
 
 Only harmless tasks run unchanged. SSH/expect/systemd and key operations are
-replaced by fixtures. F21 uses a URI action stub (no HTTP transport).
+replaced by fixtures.
 F16 delegation/become and block placement are also checked
 statically because executing them would require a service target.
 """
 import copy
-import json
 import os
 from pathlib import Path
 import subprocess
@@ -165,64 +164,6 @@ class Fixtures(unittest.TestCase):
             output = self.run_play(plays=[fixture], check=True, expected=2)
             self.assertIn('--check is unsupported', output)
             self.assertFalse(sentinel.exists())
-
-    def test_f21_only_current_delivery_advances_state(self):
-        # Reduced fixture: test notify control flow and persistence, not HTTP.
-        # Real local HTTP was denied by the sandbox; no transport is attempted.
-        plugins = self.base / 'action_plugins'
-        plugins.mkdir()
-        (plugins / 'uri.py').write_text("""from ansible.plugins.action import ActionBase
-class ActionModule(ActionBase):
-    def run(self, tmp=None, task_vars=None):
-        status = 503 if self._task.args['url'].endswith('/failed') else 200
-        return dict(changed=False, status=status, failed=status != 200, fixture_uri=True)
-""")
-        self.env['ANSIBLE_ACTION_PLUGINS'] = str(plugins)
-        # FQCN must explicitly resolve to the fixture plugin: copy notify and
-        # replace only its URI module name. Every other task remains real.
-        (self.base / 'roles').unlink()
-        (self.base / 'roles/common_slack/tasks').mkdir(parents=True)
-        notify_source = (ROOT / 'roles/common_slack/tasks/notify.yml').read_text()
-        self.assertEqual(notify_source.count('ansible.builtin.uri:'), 1)
-        (self.base / 'roles/common_slack/tasks/notify.yml').write_text(
-            notify_source.replace('ansible.builtin.uri:', 'uri:'))
-        (self.base / 'roles/common_slack/tasks/capture.yml').write_text(
-            (ROOT / 'roles/common_slack/tasks/capture.yml').read_text())
-        source = read('playbooks/knowledge_review.yml')[0]['post_tasks']
-        reset, notify, persist = copy.deepcopy(source)
-        notify['vars'] = dict(slack_channel='info', slack_status='info', slack_title='fixture', slack_message='fixture')
-        metrics = read('roles/knowledge_review/tasks/incident_metrics.yml')
-        last_id = named(metrics, 'Determine last_bundle_id_seen to persist for next run')
-        candidate = named(metrics, 'Build incident notify state to persist')
-        state = self.base / 'state.json'
-        slackvars = self.inv.parent / 'vars' / 'slack.yml'
-        slackvars.parent.mkdir()
-        for case in ['ok', 'failed', 'suppressed', 'agent', 'check', 'load_failure', 'disabled', 'fetch_error', 'zero']:
-            state.write_text('{"last_bundle_id_seen": 7}')
-            if slackvars.exists():
-                slackvars.unlink()
-            if case != 'load_failure':
-                url = 'http://localhost:1/' + ('failed' if case == 'failed' else 'ok')
-                slackvars.write_text(yaml.safe_dump({f'slack_webhook_{channel}': url
-                    for channel in ['info', 'alerts', 'patches', 'syslog']}))
-            variables = dict(knowledge_review_incident_notify_enabled=case != 'disabled',
-                knowledge_review_incident_notify_state_file=str(state), knowledge_review_started_at='fixture date',
-                knowledge_review_incident_metrics_bundle_list_ok=case != 'fetch_error',
-                knowledge_review_incident_metrics_bundle_ids=[] if case in ['fetch_error', 'zero'] else [8],
-                knowledge_review_incident_metrics_previous_last_bundle_id=7,
-                capture_collector_marker=str(self.base / 'absent-marker'),
-                skip_notifications=case == 'suppressed', slack_force_send=case != 'agent',
-                # Stale previous success must not survive suppressed/pre-send failures.
-                common_slack_send_result={'status': 200, 'failed': False})
-            tasks = ([] if case == 'disabled' else [last_id, candidate]) + [reset, notify, persist]
-            tasks += [assertion("common_slack_send_result.fixture_uri | default(false) | bool")]
-            if case in ['suppressed', 'agent', 'check', 'load_failure']:
-                tasks.pop()  # URI is deliberately not reached in these cases.
-            self.run_play(tasks, variables, check=case == 'check')
-            result = json.loads(state.read_text())
-            advanced = case in ['ok', 'fetch_error', 'zero']
-            self.assertEqual(result['last_bundle_id_seen'], 8 if case == 'ok' else 7, case)
-            self.assertEqual('generated_at' in result, advanced, case)
 
 
 if __name__ == '__main__':

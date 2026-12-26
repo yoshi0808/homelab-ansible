@@ -267,10 +267,6 @@ deployment_drift_check_units:
   # 確定している(AC5)。停止/無効化したときに finding が立つこと(AC4)は、
   # timerを実際に止める必要があるため未検証のまま。
   - { hosts: [quory], name: ansible-cert-renew-quory.timer, enabled: enabled, active: active, playbook: playbooks/systemd_timers.yml }
-  # OQ2の答え: playbooks/systemd_timers.ymlではなくplaybooks/knowledge_review_timer.yml
-  # (roles/knowledge_review/tasks/install_timer.ymlが変数gateなしで
-  # enabled: true / state: startedを無条件に適用することを現物で確認済み)。
-  - { hosts: [ansy], name: ansible-knowledge-review.timer, enabled: enabled, active: active, playbook: playbooks/knowledge_review_timer.yml }
   # **ansy 側の2エントリ(recovery-probe.service / recovery-io.service)は
   # 2026-08-06 に削除した。** 同日、ansy が本番トークンを持つ二重の Slack リスナー
   # になる事故が起き、開発機へ本番ランタイムを配る設計そのものをやめた
