@@ -138,7 +138,7 @@ unit の `enabled` / `active` は別軸で見ており、**timerが止められ�
 
 `worktree_sync` が実行中タスクを見て同期を見送る仕組みは現に動いているが、**それが守っている相手はSemaphoreではない**。Semaphoreは自分でcloneするため作業ツリーを共有していない。**共有している実行主体は `ansible-cert-renew-quory.service` である**(2026-08-05 の決定時にYoshinobuが示した事実。このunitはrepo管理外で、ansy側からは確かめられない)。
 
-**この排他を外さないことは2026-08-05に決定済みである**(現状維持。`docs/ai/memory/decisions/rejected-proposals.md`)。外すなら守る相手を付け替える形が正しく、単に消すのではない。
+**この排他を外さないことは2026-08-05に決定済みである**(現状維持。`docs/ai/memory/rejected-proposals.md`)。外すなら守る相手を付け替える形が正しく、単に消すのではない。
 
 同期は `semaphore.db` を直接読み、実行中のタスクがあれば**見送る**(待たない・殺さない・強行しない)。判定は終端status語彙(`success` / `error` / `stopped`)の**否定**で書いてあり、未知の値が現れても安全側へ倒れる。**確認とpullのあいだにジョブが始まる競合は消せない** — Semaphoreは我々の管理下になく、lockを尊重させられない。受容した残存リスクである。
 

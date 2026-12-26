@@ -29,7 +29,7 @@ grep -rn "<変更した境界のキーワード>" docs/ai/ AGENTS.md skills/
 3. `docs/ai/policies/*_policy.md`、`docs/ai/context/`
 4. `skills/*/SKILL.md`、`AGENTS.md`
 
-あわせて、決定の**根拠と見直し条件**を`docs/ai/memory/decisions/`へ書く。運用上の境界そのものは正本(通常はRole文書かPolicy)に置き、decisions側へ複製しない。
+運用上の境界そのものは正本(通常はRole文書かPolicy)に置き、他へ複製しない。
 
 ## 根拠2(2026-07-27、月次Knowledge振り返りの無人実行) — 目視の掃引は3回失敗した
 

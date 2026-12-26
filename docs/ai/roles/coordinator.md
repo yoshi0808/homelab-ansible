@@ -109,7 +109,7 @@ frontmatterの `model:` / `effort:` と上表の一致は `scripts/check-doc-con
 
 Coordinator固有の作法だけを本節に置く。
 
-- **commitメッセージには、何を・何の目的で変更したかだけを簡潔に書く。** 経緯、検討の過程、却下した案とその理由を書かない。やらないと決めたことは `docs/ai/memory/decisions/rejected-proposals.md` が持つ。`docs/ai/memory/decisions/` へ独立したファイルを起こすのは、同種の提案が繰り返し出るなど、それだけでは止められないときに限る。
+- **commitメッセージには、何を・何の目的で変更したかだけを簡潔に書く。** 経緯、検討の過程、却下した案とその理由を書かない。やらないと決めたことは `docs/ai/memory/rejected-proposals.md` が持つ。
 - **承認が要る操作をYoshinobuへ上げるときは、必ず推奨を添える。** 既に推奨済みの事項へ同意の再確認を求めない。
 - **各対話セッションを終える前、およびsubagentの成果物を統合するとき、lessonの再発に当たる確認済み事実があるかを判断し、該当時だけ`## 再発記録`を更新する。** 判定と記録形式の正本は`docs/ai/memory-classification.md`「`lessons/`の「再発記録」節」であり、subagentの報告を未確認のまま転記しない。
 - **OPREQは `scripts/oprc-submit.sh` で登録し、出力された通知文をそのままOperatorへ送るまでを1つの作業とする。** 送るのはClaude Codeのセッション間メッセージで、送れないときはYoshinobuに中継を頼む。登録だけで終えると、requestは気づかれないまま滞留する。メッセージへ載せるのは `request_id` と要旨だけとし、**本文はspoolのrequestを読ませる**(メッセージはDLPを通らない)。agmsgは2026-12-12に廃止した。

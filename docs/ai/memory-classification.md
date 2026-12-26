@@ -37,10 +37,9 @@ Claude Memoryの`user`/`feedback`/`project`/`reference`とは別の分類体系�
 |---|---|---|---|
 | `incidents/` | 起きた事実そのもの | 昇格判断が付くまで保持。Lessonへ昇格したら本文をLessonへ寄せ、このファイルには昇格済み・参照先だけ残す | testerが誤ったinventoryを選びかけた |
 | `lessons/` | 再発防止の学び(再利用可能) | 恒久。ただしSkillへ昇格したら参照はSkillへ寄せる(3節) | テストではinventoryを明示する |
-| `decisions/` | 承認済み設計判断 | 恒久。前提が変わったら見直す(3節) | Shellは収集、判定はAnsible側 |
 | `temporary/` | 作業中だけ必要な情報 | 案件クローズ時に削除 | request-42のテストが未完了 |
 
-`docs/ai/memory/knowledge-review-log.md`は上の4分類に属さない。月次振り返りの**測定値だけ**を月ごとに積む(3節「月次振り返りの対象と手順」)。
+`docs/ai/memory/knowledge-review-log.md`と`docs/ai/memory/rejected-proposals.md`(退けた提案の索引)は上の分類に属さない。月次振り返りの**測定値だけ**を月ごとに積む(3節「月次振り返りの対象と手順」)。
 
 `incidents/`のファイル形式(ファイル名規則・記載項目・原因分類タグ・`状態`)は`skills/incident-recording/SKILL.md`が正本。**記録は気づいた時点で開始し、原因判明後に同じファイルを完成させる2段階。**
 
@@ -103,7 +102,7 @@ Policy または Skill (該当業務のPolicyファイル新設・改訂、ま�
 |---|---|---|
 | 再利用可能な**手順** | 注意喚起でなく、次回そのまま使えるチェックリスト・テンプレートになっているか | `skills/` |
 | この**環境独自の事実** | このホームラボ固有の落とし穴・構成事実で、知らないと判断を誤るか | `docs/ai/memory/lessons/` または`docs/ai/context/` |
-| **Yoshinobuの考え方** | 承認境界・優先順位・役割分担など、人の判断基準そのものか | `docs/ai/memory/decisions/` または Policy |
+| **Yoshinobuの考え方** | 承認境界・優先順位・役割分担など、人の判断基準そのものか | Policy または Role文書 |
 
 **判定ルールは1節と同じ**: まず第0段(知識か状態か)、次に「この知識を知らないことで、Coordinatorが起動するsubagentの判断や実装が変わるか」。Yesならリポジトリへ書き出す。Noならauto-memoryのままでよい。
 
@@ -118,7 +117,7 @@ Policy または Skill (該当業務のPolicyファイル新設・改訂、ま�
 
 **書き出し先**: `docs/ai/memory/`・`docs/ai/context/`・`skills/`・`docs/ai/status.md`。`docs/ai/policies/`本文の改訂はYoshinobuの領域であり、必要なら提案として起こす。**状態の突合で見つかった差分は、その場で`docs/ai/status.md`へ反映する。**
 
-**測定値は`docs/ai/memory/knowledge-review-log.md`へ1節足す。** 後から計算し直せないため、この系列でしか対応の有効性を判定できない。**まず前回の節の「次月に見るもの」を開いて突き合わせるところから始め**、最後に今回の節を書く。値は着手時に測る(振り返り自身が動かす前の状態が系列になる)。**障害バンドルは毎回数える**(IC-044): `bundle-list` の件数、前回の節が記録した最新のバンドルIDより後に増えた件数、最古のバンドルの保持期限までの残り日数を測定値に入れ、今回見た最新のバンドルIDを残す。**判断はそこへ書かず、行き先を指す** — やることは`docs/ai/status.md`、やらないことは`docs/ai/memory/decisions/rejected-proposals.md`、原因の断定は`docs/ai/memory/decisions/`の個別ファイル。
+**測定値は`docs/ai/memory/knowledge-review-log.md`へ1節足す。** 後から計算し直せないため、この系列でしか対応の有効性を判定できない。**まず前回の節の「次月に見るもの」を開いて突き合わせるところから始め**、最後に今回の節を書く。値は着手時に測る(振り返り自身が動かす前の状態が系列になる)。**障害バンドルは毎回数える**(IC-044): `bundle-list` の件数、前回の節が記録した最新のバンドルIDより後に増えた件数、最古のバンドルの保持期限までの残り日数を測定値に入れ、今回見た最新のバンドルIDを残す。**判断はそこへ書かず、行き先を指す** — やることは`docs/ai/status.md`、やらないことは`docs/ai/memory/rejected-proposals.md`、判断の基準そのものはPolicyかRole文書。
 
 **Context陳腐化チェックも行う。** 上記3系統(Incident/auto-memory/工程往復案件)とは別軸で、`docs/ai/context/system/`・`docs/ai/context/operations/`・`docs/ai/context/ansible/repository-overview.md`が`roles/`・`playbooks/`・`inventories/homelab/`の現物と整合しているかを検査する。手順は次の4つ。
 
@@ -131,7 +130,7 @@ Policy または Skill (該当業務のPolicyファイル新設・改訂、ま�
 
 ## 4. Knowledgeを読むのはCoordinatorだけである
 
-**`docs/ai/memory/`を読むのはCoordinatorに限る。** 全`decisions/`(重要度問わず)、統合結果に関わる`incidents/`、対象領域の`lessons/`を、着手時にCoordinator自身が確認する。起動時に全件を読み込むことはしない。
+**`docs/ai/memory/`を読むのはCoordinatorに限る。** 統合結果に関わる`incidents/`、対象領域の`lessons/`を、着手時にCoordinator自身が確認する。起動時に全件を読み込むことはしない。
 
 **subagent(Implementer / Reviewer / Tester / Auditor)は読まない。** `docs/ai/memory/`はRole別に分かれておらず、subagentは毎回コールドスタートで、どれが対象に関連するかを判断する材料を持たない。「必要時に対象関連のものを読む」という以前の定め方は、実質「読まない」であった。
 

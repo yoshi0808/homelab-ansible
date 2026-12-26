@@ -168,6 +168,10 @@ task の `vars:` に `lookup('pipe', ...)` のような**副作用や時刻を�
 
 根拠: 2026-07-26、`proxmox_patch_dryrun`単一ノード対応の実装中に、Implementer役がdecoy inventory(閉ポート/`ansible_connection: local`)で`ping`/`fail`/`debug`/`meta: clear_host_errors`のみを使った4パターンの検証を行って発見した。ADR-002で決めた0件ガードの実装が該当し、出荷前に潰している。
 
+## Slack通知は本文だけで判断できる形で送る
+
+YoshinobuはスマホのSlackで通知を読み、本文だけで「何が起きたか・対応が要るか」を判断する。reportのパスや前日の通知への参照は代わりにならない(スマホから開けない)。**本文はメッセージ最上位の `text` に入れ、1行目をタイトルにする。** attachmentの中の本文はスマホでコピーできないため、attachmentには色帯とタイトルだけを残す(titleもtextも無いattachmentは色帯が出ない)。
+
 ## 適用条件
 
 セキュリティに関わる実装判断(shell/commandモジュールへの変数注入対策等)は`skills/ansible-security-review/SKILL.md`を参照する。本Skillは表現・スタイルレベルの基準であり、Reviewer/Testerの検査基準には拡張しない。ただし上記「check_modeの実装上の落とし穴」はReviewerも確認対象とする。
