@@ -194,12 +194,15 @@ def notification_check(cfg, token, project):
     require(type(alert) in (int, bool) and alert == 0, 'ansy project notifications must be disabled')
 
 
-def provision(cfg):
+def provision(cfg, stage=lambda name: None):
+    stage('admin_token')
     token = d.smoke_token(cfg['admin_token_file'])
+    stage('project')
     project = unique(api(cfg, token, 'GET', '/projects'), 'name', cfg['project_name'])
     notification_check(cfg, token, project)
     prefix = f"/project/{project['id']}"
     # Never adopt or repair a conflicting object with the same name.
+    stage('user')
     user_spec = {'username': 'semaphore-upgrade-smoke', 'name': 'Semaphore upgrade smoke (managed)',
                  'email': 'semaphore-upgrade-smoke@invalid.local', 'admin': False}
     user = unique(api(cfg, token, 'GET', '/users'), 'username', user_spec['username'], optional=True)
@@ -207,15 +210,19 @@ def provision(cfg):
         api(cfg, token, 'POST', '/users', {**user_spec, 'password': secrets.token_urlsafe(48)})
         user = unique(api(cfg, token, 'GET', '/users'), 'username', user_spec['username'])
     require(all(user.get(k) == v for k, v in user_spec.items()), 'test user identity or privilege differs')
+    stage('membership')
     memberships = api(cfg, token, 'GET', prefix + '/users')
     member = unique(memberships, 'id', user['id'], optional=True)
     if member is None:
         api(cfg, token, 'POST', prefix + '/users', {'user_id': user['id'], 'role': 'task_runner'})
         member = unique(api(cfg, token, 'GET', prefix + '/users'), 'id', user['id'])
     require(member.get('role') == 'task_runner', 'test user project privilege differs')
+    stage('inventory')
     inventory = unique(api(cfg, token, 'GET', prefix + '/inventory'), 'name', cfg['inventory_name'])
+    stage('environment')
     environment = unique(api(cfg, token, 'GET', prefix + '/environment'), 'name', cfg['environment_name'])
     playbook = 'playbooks/semaphore_upgrade_quory_check.yml' if cfg['host'] == 'quory' else 'playbooks/semaphore_upgrade_smoke.yml'
+    stage('repository')
     original = unique(api(cfg, token, 'GET', prefix + '/repositories'), 'name', cfg['repository_name'])
     repository_url = original.get('git_url', '')
     if repository_url.startswith('git@github.com:'):
@@ -244,9 +251,11 @@ def provision(cfg):
                                                         'survey_vars': [{'name': 'smoke_nonce', 'title': 'smoke_nonce', 'required': True}]})
             template = unique(api(cfg, token, 'GET', prefix + '/templates'), 'name', expected['name'])
     else:
+        stage('key')
         keys = api(cfg, token, 'GET', prefix + '/keys')
         key = unique(keys, 'id', inventory.get('ssh_key_id'))
-        require(key.get('type') == 'ssh', 'quory check inventory must use a registered SSH key')
+        require(key.get('type') in ('ssh', 'none'), 'quory check inventory key must be ssh or none')
+        stage('template')
         templates = api(cfg, token, 'GET', prefix + '/templates')
         template = unique(templates, 'playbook', playbook)
         expected = {'name': 'SAFE: Semaphore upgrade quory check', 'playbook': playbook, 'app': 'ansible',
@@ -264,6 +273,7 @@ def provision(cfg):
     require(arguments == [], 'test template arguments differ')
     # Capture CLI output in memory only. Do not include stdout, stderr, argv
     # exceptions or the bearer value in any diagnostics, even on failure.
+    stage('token_create')
     require(not Path(cfg['token_file']).exists(), 'previous smoke token file still exists')
     completed = subprocess.run([cfg['binary'], 'users', 'token', 'create', '--config', cfg['config'],
                                 '--login', user_spec['username'], '--name', 'weekly-' + cfg['transaction'][:16], '--ttl', '1h'],
@@ -276,6 +286,7 @@ def provision(cfg):
     fd = os.open(cfg['token_file'], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, 'w') as stream:
         stream.write(temporary_token)
+    stage('token_verify')
     owner = api(cfg, temporary_token, 'GET', '/user')
     require(isinstance(owner, dict) and owner.get('id') == user['id'] and owner.get('admin') is False, 'token owner differs')
     visible_projects = api(cfg, temporary_token, 'GET', '/projects')
@@ -316,36 +327,52 @@ def cleanup(cfg):
 
 
 
-def prepare_only(cfg):
+def prepare_only(cfg, diagnostic=None):
     """Exercise quory provisioning and exactly one job; never touch ledgers."""
+    if diagnostic is None:
+        diagnostic = {}
+    diagnostic.update(stage='input', cleanup='not_attempted')
     require(cfg.get('host') == 'quory', 'prepare-only requires quory')
     require(not Path(cfg['token_file']).exists(), 'previous smoke token file still exists')
     cfg['transaction'] = secrets.token_hex(16)
+    succeeded = False
+    def stage(name):
+        diagnostic['stage'] = name
     try:
-        resources = provision(cfg)
+        resources = provision(cfg, stage)
         result = {}
+        stage('smoke')
         d.run_smoke({'smoke': {
             'template_id': resources['template_id'], 'project_name': cfg['project_name'],
             'api_url': cfg['api_url'], 'token_file': cfg['token_file'],
             'timeout': cfg['smoke_timeout'], 'api_timeout': cfg['smoke_api_timeout'],
         }}, result)
+        succeeded = True
         return {'status': 'success', 'summary': 'quory preparation and one nonce check passed', **result}
     finally:
-        cleanup(cfg)
+        try:
+            cleanup(cfg)
+            diagnostic['cleanup'] = 'cleaned'
+        except Exception:
+            diagnostic['cleanup'] = 'cleanup_failed'
+            if succeeded:
+                stage('cleanup')
+            raise
 
 def main():
+    diagnostic = {'stage': 'input', 'cleanup': 'not_attempted'}
     try:
         command, config_path = sys.argv[1:]
         cfg = json.loads(Path(config_path).read_text())
         action = {'collect': collect, 'discover': discover, 'provision': provision,
                   'cleanup': cleanup, 'verify-result': verify_result, 'prepare-only': prepare_only}[command]
-        result = action(cfg)
+        result = action(cfg, diagnostic) if command == 'prepare-only' else action(cfg)
         print(json.dumps(result, sort_keys=True))
         return 0
     except Exception:
         # Deliberately suppress raw subprocess and HTTP errors and their chains.
         if len(sys.argv) > 1 and sys.argv[1] == 'prepare-only':
-            print(json.dumps({'status': 'failed', 'summary': 'quory preparation failed; token cleanup attempted'}))
+            print(json.dumps({'status': 'failed', 'summary': 'quory preparation failed; token cleanup attempted', **diagnostic}))
         else:
             print('weekly operation failed; prerequisite or response could not be verified', file=sys.stderr)
         return 1

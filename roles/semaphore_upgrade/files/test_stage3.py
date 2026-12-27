@@ -161,18 +161,20 @@ class PreparationAnsible(unittest.TestCase):
                     self.assertIn('skipped=1', result.stdout)
 
     def test_real_prepare_block_always_and_failing_helper(self):
-        for fails in (False, True):
+        for fails in (False, 'cleaned', 'cleanup_failed'):
             with self.subTest(fails=fails), tempfile.TemporaryDirectory(dir='/tmp') as tmp:
                 root = Path(tmp); inputs = root / 'inputs'; token = root / 'token'; cleaned = root / 'cleanup'
+                secret = secrets.token_hex(32)
                 helper = root / 'helper'
                 helper.write_text('#!' + sys.executable + '\n' +
                     'import json, pathlib, secrets, sys\n' +
                     'assert sys.argv[1] == "prepare-only"\n' +
                     'assert pathlib.Path(sys.argv[2]).is_file()\n' +
                     f'token = pathlib.Path({str(token)!r})\n' +
-                    'token.write_text(secrets.token_hex(32))\n' +
+                    f'token.write_text({secret!r})\n' +
                     'try:\n' +
-                    ('    sys.exit(7)\n' if fails else '    print(json.dumps({"summary": "fixture success"}))\n') +
+                    (f'    print(json.dumps({{"status": "failed", "summary": "fixture failure", "stage": "key", "cleanup": {fails!r}}})); sys.exit(7)\n'
+                     if fails else '    print(json.dumps({"summary": "fixture success"}))\n') +
                     'finally:\n    token.unlink()\n' +
                     f'    pathlib.Path({str(cleaned)!r}).write_text("cleaned")\n')
                 helper.chmod(0o700)
@@ -193,9 +195,13 @@ class PreparationAnsible(unittest.TestCase):
                 self.assertEqual(cleaned.read_text(), 'cleaned')
                 self.assertFalse(token.exists())
                 self.assertFalse(inputs.exists())
+                self.assertNotIn(secret, result.stdout + result.stderr)
                 self.assertIn('Remove preparation inputs', result.stdout)
                 if fails:
                     self.assertIn('"rc": 7', result.stdout)
+                    self.assertIn('stage', result.stdout)
+                    self.assertIn('key', result.stdout)
+                    self.assertIn(fails, result.stdout)
                     self.assertNotIn('fixture success', result.stdout)
                 else:
                     self.assertIn('fixture success', result.stdout)
