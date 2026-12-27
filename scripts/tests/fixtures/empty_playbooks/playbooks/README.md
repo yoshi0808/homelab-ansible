@@ -4,5 +4,5 @@
 input set is then empty, which must be reported as an error (AC4), not as
 "0 compared, 0 mismatches, PASS".
 
-| Playbook | 対象 | 用途 | `tester-gate` | 主な role / 実装 |
-| --- | --- | --- | --- | --- |
+| Playbook | 対象 | 用途 | `tester-gate` | Policy | 主な role / 実装 |
+| --- | --- | --- | --- | --- | --- |

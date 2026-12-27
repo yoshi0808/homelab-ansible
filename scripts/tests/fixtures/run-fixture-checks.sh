@@ -26,6 +26,7 @@ checker="$fixtures_dir/../../check-doc-consistency.py"
 declare -A expected_exit=(
   [clean_baseline]=0
   [check1_tester_gate_mismatch]=1
+  [check1_policy_cell_empty]=1
   [check2_model_effort_mismatch]=1
   [check3_broken_link]=1
   [empty_playbooks]=2

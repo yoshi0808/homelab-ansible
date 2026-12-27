@@ -18,6 +18,7 @@ Auditor pass for that project caught it.
 Checks
 ------
 1. playbook `# tester-gate:` header / hosts  <->  playbooks/README.md catalog tables
+   (also: every row's Policy cell is an existing Policy link or "なし")
 2. `.claude/agents/<role>.md` frontmatter `model:`/`effort:`  <->
    docs/ai/roles/coordinator.md "モデル・effort配分" table
 3. Markdown internal links (normative layer only, explicit allowlist -
@@ -378,6 +379,27 @@ def _normalize_host_patterns(patterns, aliases, groups):
     return set().union(*(expand(pattern) for pattern in patterns))
 
 
+def _policy_cell_problem(cell, policy_paths):
+    """Return why a catalog Policy cell is unacceptable, or None.
+
+    "なし" is a valid answer: the check stops a forgotten cell, it does not
+    demand that a Policy exists.
+    """
+    text = _strip_cell_markup(cell)
+    if not text:
+        return "is empty (link the Policy, or write 'なし')"
+    if text == "なし":
+        return None
+    targets = re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", cell)
+    if not targets:
+        return "has neither a Policy link nor 'なし': {!r}".format(cell)
+    for target in targets:
+        resolved = posixpath.normpath(posixpath.join("playbooks", target))
+        if resolved not in policy_paths:
+            return "links to '{}', which is not among docs/ai/policies/*.md".format(resolved)
+    return None
+
+
 def check_playbook_tester_gate(repo_root):
     findings = []
 
@@ -403,6 +425,7 @@ def check_playbook_tester_gate(repo_root):
         if actual_gate[path] is None:
             findings.append("check1: {} has no '# tester-gate:' header".format(path))
 
+    policy_paths = set(git_ls_files(repo_root, ["docs/ai/policies/*.md"]))
     groups = _inventory_host_groups(repo_root)
     catalog_rows = []
     for block in extract_pipe_tables(readme_content):
@@ -415,19 +438,29 @@ def check_playbook_tester_gate(repo_root):
         if "対象" not in header_cells:
             raise AnalysisError("check1 hosts: catalog has no 対象 column")
         hosts_idx = header_cells.index("対象")
+        if "policy" not in header_cells:
+            raise AnalysisError("check1 policy: catalog has no Policy column")
+        policy_idx = header_cells.index("policy")
         data_lines = block[1:]
         if data_lines and _is_separator_row(_split_row(data_lines[0])):
             data_lines = data_lines[1:]
         for line in data_lines:
             cells = _split_row(line)
-            if len(cells) <= max(gate_idx, hosts_idx):
+            if len(cells) <= max(gate_idx, hosts_idx, policy_idx):
                 findings.append(
                     "check1: {}: malformed catalog row (too few columns): {!r}".format(
                         readme_path, line.strip()
                     )
                 )
                 continue
-            catalog_rows.append((cells[0], _strip_cell_markup(cells[gate_idx]), cells[hosts_idx]))
+            catalog_rows.append(
+                (
+                    cells[0],
+                    _strip_cell_markup(cells[gate_idx]),
+                    cells[hosts_idx],
+                    cells[policy_idx],
+                )
+            )
 
     if not catalog_rows:
         raise AnalysisError(
@@ -437,7 +470,7 @@ def check_playbook_tester_gate(repo_root):
         )
 
     listed = set()
-    for link_cell, gate_value, hosts_cell in catalog_rows:
+    for link_cell, gate_value, hosts_cell, policy_cell in catalog_rows:
         target = _extract_link_target(link_cell)
         if target is None:
             findings.append(
@@ -461,6 +494,11 @@ def check_playbook_tester_gate(repo_root):
                 "check1: {}: tester-gate mismatch for {} (header='{}', README='{}')".format(
                     readme_path, resolved, header_value, gate_value
                 )
+            )
+        policy_problem = _policy_cell_problem(policy_cell, policy_paths)
+        if policy_problem is not None:
+            findings.append(
+                "check1: {}: Policy cell for {} {}".format(readme_path, resolved, policy_problem)
             )
         actual_patterns, aliases = _playbook_host_patterns(resolved, sources, groups)
         actual_hosts = _normalize_host_patterns(actual_patterns, aliases, groups)

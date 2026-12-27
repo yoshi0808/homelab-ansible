@@ -14,7 +14,7 @@ At the same time, designing, implementing, and maintaining these capabilities as
 
 This project explores how AI can help make enterprise-inspired operational practices achievable in a personal environment.
 
-AI-Assisted Development Approach
+## AI-Assisted Development Approach
 
 This project uses multiple AI systems during implementation and review.
 
@@ -39,7 +39,7 @@ This makes it possible to trace:
 
 Even users who are not deeply familiar with Git can follow the evolution of a feature and understand how AI-assisted development can improve design quality and code quality over time.
 
-AI-Assisted Operations
+## AI-Assisted Operations
 
 AI is also used to support patch management.
 
@@ -49,7 +49,7 @@ To address this, patch classification rules and deployment criteria are defined 
 
 AI never decides whether updates should be installed.
 
-The final decision always belongs to the operator.
+Updates that meet conditions a human has set in advance are applied automatically. Any other update stops and waits for the operator's decision.
 
 Following human-defined operational policies, AI organizes information such as:
 
@@ -60,7 +60,7 @@ Following human-defined operational policies, AI organizes information such as:
 
 The objective is to provide information in a format that helps operators make informed decisions more efficiently.
 
-Repository Structure
+## Repository Structure
 
 ```text
 homelab-ansible/
@@ -71,8 +71,15 @@ homelab-ansible/
 ├── scripts/             # Utility scripts
 ├── docs/
 │   └── ai/
-│       ├── prompts/     # AI design and implementation policies
-│       └── reviews/     # Requirement / Implement / Review history
+│       ├── adr/         # Architecture decision records
+│       ├── context/     # Facts about the environment and operations
+│       ├── memory/      # Incident records and lessons
+│       ├── policies/    # What is allowed and what is not
+│       ├── prompts/     # Deployment runbook
+│       ├── reviews/     # Requirement / Implement / Review history
+│       └── roles/       # Rules for each AI role
+├── skills/              # Procedures for AI
+├── tests/               # Tests
 ├── README.md            # English documentation
 ├── README.ja.md         # Japanese documentation
 └── LICENSE
@@ -84,7 +91,7 @@ and review history used during development.
 Instead of relying solely on Issues and Pull Requests, the project preserves
 AI-assisted design decisions and review records as documentation.
 
-Technologies Covered
+## Technologies Covered
 
 This project actively incorporates technologies that are expected to become increasingly important for home users.
 
@@ -101,7 +108,7 @@ This project actively incorporates technologies that are expected to become incr
 
 While this repository focuses on Ansible automation, it is intended to complement the accompanying blog and help home users improve both security awareness and practical IT skills.
 
-Blog
+## Blog
 
 Detailed articles about homelab architecture, operations, and security are available on the blog:
 
@@ -109,7 +116,7 @@ https://yoshi0808.github.io/new-technology/
 
 The long-term goal is to make operational practices that were traditionally associated with enterprise environments sustainable and achievable for individuals through the practical use of AI.
 
-Main Features
+## Main Features
 
 * Proxmox Cluster Health Check
 * Proxmox Automated Patch Workflow
@@ -118,8 +125,15 @@ Main Features
 * UniFi Backup Collection
 * Backup Restore Verification
 * Slack Notifications
+* Failure Detection and Autonomous Recovery
+* Incident Evidence Collection and AI-Assisted First Investigation
+* Log Aggregation and Weekly Digest
+* Ubuntu VM Updates
+* Drift Check Between the Repository and Deployed Files
 
-Why This Repository Exists
+All playbooks are listed in [playbooks/README.md](playbooks/README.md) (in Japanese).
+
+## Why This Repository Exists
 
 The purpose of this project is not simply to generate code with AI.
 
@@ -132,5 +146,5 @@ Humans remain accountable.
 
 This repository is published as a practical example of how AI can be used to support responsible infrastructure operations in a personal environment.
 
-License
+## License
 This project is licensed under the MIT License.
