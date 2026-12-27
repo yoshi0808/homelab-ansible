@@ -44,6 +44,14 @@
           ansy: {{ semaphore_upgrade_weekly_observed.ansy.version }}、quory: {{ semaphore_upgrade_weekly_observed.quory.version }}。
           {{ '同じmajorの候補をansyで検証します。' if semaphore_upgrade_weekly_plan.status == 'candidate' else '版上げは行いません。' }}
   rescue:
+    - name: Show a fixed discovery failure stage
+      ansible.builtin.debug:
+        msg: "discovery stage={{ discovery_failure_stages | first | default('not_run') }}"
+      vars:
+        discovery_failure_stages: >-
+          {{ (semaphore_upgrade_weekly_discovery | default({})).stdout | default('') |
+          regex_findall('"stage"\s*:\s*"(input|release_page|release_pagination|release_parse|select|asset_url|download|digest|extract|binary|ledger_reuse)"') }}
+
     - name: Notify an indeterminate discovery
       ansible.builtin.include_tasks: notify.yml
       vars:

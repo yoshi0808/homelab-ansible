@@ -68,16 +68,30 @@ def public_request(url):
         raise RuntimeError('release request failed or response is invalid') from None
 
 
-def all_releases(base):
+def all_releases(base, stage=lambda name: None):
+    stage('release_pagination')
+    expected = urllib.parse.urlsplit(base)
+    require(expected.scheme == 'https' and expected.netloc == 'api.github.com'
+            and expected.path == '/repos/semaphoreui/semaphore/releases'
+            and not expected.query and not expected.fragment, 'invalid release source')
     url = base + '?per_page=100&page=1'
     rows, seen = [], set()
+    repository_id = None
     while url:
+        stage('release_pagination')
+        require(len(seen) < 100, 'release page limit exceeded')
         require(url not in seen, 'release pagination loop')
         seen.add(url)
+        stage('release_page')
         raw, link = public_request(url)
+        stage('release_parse')
         page = json.loads(raw)
         require(isinstance(page, list) and all(isinstance(r, dict) for r in page), 'release list is invalid')
+        require(len(page) <= 100, 'release page exceeds requested size')
+        require(all(isinstance(r.get('url'), str) and r['url'].startswith(
+            'https://api.github.com/repos/semaphoreui/semaphore/releases/') for r in page), 'foreign release row')
         rows.extend(page)
+        stage('release_pagination')
         next_links = []
         if link:
             for part in link.split(','):
@@ -89,28 +103,39 @@ def all_releases(base):
         require(len(page) < 100 or next_links, 'full release page lacks a continuation')
         url = next_links[0] if next_links else None
         if url:
-            parsed, expected = urllib.parse.urlsplit(url), urllib.parse.urlsplit(base)
-            require((parsed.scheme, parsed.netloc, parsed.path) == (expected.scheme, expected.netloc, expected.path)
-                    and not parsed.fragment, 'release pagination changed origin or path')
+            parsed = urllib.parse.urlsplit(url)
+            numeric = re.fullmatch(r'/repositories/([0-9]+)/releases', parsed.path)
+            require(parsed.scheme == 'https' and parsed.netloc == 'api.github.com' and not parsed.fragment
+                    and (parsed.path == expected.path or numeric), 'release pagination changed origin or path')
+            if numeric:
+                require(repository_id is None or repository_id == numeric[1], 'release repository id changed')
+                repository_id = numeric[1]
+            require(urllib.parse.parse_qs(parsed.query, keep_blank_values=True) ==
+                    {'per_page': ['100'], 'page': [str(len(seen) + 1)]}, 'invalid release page query')
     return rows
 
 
-def select_release(releases, ansy, quory, allowed=''):
+def select_release(releases, ansy, quory, allowed='', stage=lambda name: None):
+    stage('select')
     av, qv = version_tuple(ansy['version']), version_tuple(quory['version'])
     require(av[0] == qv[0], 'hosts have different major versions')
     for value, host in ((ansy, 'ansy'), (quory, 'quory')):
         d.validate_state(value['state'], host)
     require(not allowed or d.valid_version(allowed), 'allow_excluded_version must name one exact version')
     excluded = set(ansy['state']['excluded']) | set(quory['state']['excluded'])
-    versions, major = {}, []
+    versions, major, tags, two_part = {}, [], set(), set()
     for row in releases:
         require(type(row.get('draft')) is bool and type(row.get('prerelease')) is bool, 'release flags are invalid')
         if row['draft'] or row['prerelease']:
             continue
         tag = row.get('tag_name')
-        require(isinstance(tag, str) and tag.startswith('v') and d.valid_version(tag[1:]), 'stable release tag is invalid')
-        value, ver = tag[1:], version_tuple(tag[1:])
-        require(value not in versions, 'duplicate release version')
+        require(isinstance(tag, str) and re.fullmatch(r'v[0-9]+\.[0-9]+(?:\.[0-9]+)?', tag), 'stable release tag is invalid')
+        value = tag[1:] + ('.0' if tag.count('.') == 1 else '')
+        ver = version_tuple(value)
+        require(tag not in tags, 'duplicate release tag')
+        tags.add(tag)
+        if tag.count('.') == 1:
+            two_part.add(value)
         versions[value] = row
         if ver[0] > qv[0]:
             major.append(value)
@@ -119,6 +144,7 @@ def select_release(releases, ansy, quory, allowed=''):
     if not candidates:
         return {'status': 'no_update', 'major_available': sorted(major, key=version_tuple)}
     selected = max(candidates, key=version_tuple)
+    require(selected not in two_part, 'newest candidate has an unsupported two-part tag')
     require(av <= version_tuple(selected), 'ansy is newer than the selected target; refusing downgrade')
     asset_name = f'semaphore_community_{selected}_linux_amd64.deb'
     assets = versions[selected].get('assets')
@@ -126,6 +152,7 @@ def select_release(releases, ansy, quory, allowed=''):
     assets = [a for a in assets if a.get('name') == asset_name]
     require(len(assets) == 1, 'release asset is missing or duplicated')
     asset = assets[0]
+    stage('digest')
     digest = asset.get('digest')
     require(isinstance(digest, str) and re.fullmatch('sha256:[a-f0-9]{64}', digest), 'release asset digest is invalid')
     require(isinstance(asset.get('browser_download_url'), str), 'release asset URL is missing')
@@ -133,10 +160,16 @@ def select_release(releases, ansy, quory, allowed=''):
             'asset_url': asset['browser_download_url'], 'major_available': sorted(major, key=version_tuple)}
 
 
-def discover(cfg):
-    plan = select_release(all_releases(cfg['releases_url']), cfg['ansy'], cfg['quory'], cfg.get('allow_excluded_version', ''))
+def discover(cfg, diagnostic=None):
+    def stage(name):
+        if diagnostic is not None:
+            diagnostic['stage'] = name
+    stage('input')
+    releases = all_releases(cfg['releases_url'], stage)
+    plan = select_release(releases, cfg['ansy'], cfg['quory'], cfg.get('allow_excluded_version', ''), stage)
     if plan['status'] != 'candidate':
         return plan
+    stage('asset_url')
     url = urllib.parse.urlsplit(plan['asset_url'])
     # Release downloads normally redirect on github.com. Download from the
     # asset API with octet-stream is not equivalent. This helper follows only
@@ -147,6 +180,7 @@ def discover(cfg):
     with tempfile.TemporaryDirectory(prefix='semaphore-weekly-') as tmp:
         package = Path(tmp) / 'target.deb'
         # urllib's default redirects carry no secrets for this public request.
+        stage('download')
         with d.smoke_deadline(120):
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
             with opener.open(plan['asset_url'], timeout=30) as response:
@@ -160,13 +194,17 @@ def discover(cfg):
                         total += len(chunk)
                         require(total <= 256 * 1024 * 1024, 'asset too large')
                         stream.write(chunk)
+        stage('digest')
         require(d.sha256(package) == plan['deb_sha256'], 'downloaded asset digest does not match')
+        stage('extract')
         completed = subprocess.run(['dpkg-deb', '--extract', str(package), tmp + '/extract'], capture_output=True)
         require(completed.returncode == 0, 'cannot extract target package')
+        stage('binary')
         binary = Path(tmp) / 'extract/usr/bin/semaphore'
         require(binary.is_file() and not binary.is_symlink(), 'package binary is invalid')
         plan['binary_sha256'] = d.sha256(binary)
     plan['transaction'] = secrets.token_hex(16)
+    stage('ledger_reuse')
     if cfg['ansy']['version'] == plan['version']:
         require(plan['version'] == cfg.get('allow_excluded_version') or
                 (plan['version'] not in cfg['ansy']['state']['excluded'] and plan['version'] not in cfg['quory']['state']['excluded']),
@@ -366,13 +404,15 @@ def main():
         cfg = json.loads(Path(config_path).read_text())
         action = {'collect': collect, 'discover': discover, 'provision': provision,
                   'cleanup': cleanup, 'verify-result': verify_result, 'prepare-only': prepare_only}[command]
-        result = action(cfg, diagnostic) if command == 'prepare-only' else action(cfg)
+        result = action(cfg, diagnostic) if command in ('prepare-only', 'discover') else action(cfg)
         print(json.dumps(result, sort_keys=True))
         return 0
     except Exception:
         # Deliberately suppress raw subprocess and HTTP errors and their chains.
         if len(sys.argv) > 1 and sys.argv[1] == 'prepare-only':
             print(json.dumps({'status': 'failed', 'summary': 'quory preparation failed; token cleanup attempted', **diagnostic}))
+        elif len(sys.argv) > 1 and sys.argv[1] == 'discover':
+            print(json.dumps({'status': 'failed', 'summary': 'weekly discovery failed', 'stage': diagnostic['stage']}))
         else:
             print('weekly operation failed; prerequisite or response could not be verified', file=sys.stderr)
         return 1

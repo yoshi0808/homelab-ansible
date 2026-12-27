@@ -34,7 +34,8 @@ def host(name, version='2.20.23'):
 
 
 def release(version='2.20.26'):
-    return {'draft': False, 'prerelease': False, 'tag_name': 'v' + version, 'assets': [
+    return {'url': 'https://api.github.com/repos/semaphoreui/semaphore/releases/1',
+        'draft': False, 'prerelease': False, 'tag_name': 'v' + version, 'assets': [
         {'name': f'semaphore_community_{version}_linux_amd64.deb', 'digest': 'sha256:' + HASH,
          'browser_download_url': f'https://github.com/semaphoreui/semaphore/releases/download/v{version}/semaphore_community_{version}_linux_amd64.deb'}]}
 
@@ -82,8 +83,8 @@ class DiscoveryTests(unittest.TestCase):
                 w.select_release([release()], self.a, self.q)
 
     def test_pagination_failure_shapes_cycles_and_foreign_next_stop(self):
-        base = 'https://fake.invalid/releases'
-        second = base + '?page=2'
+        base = 'https://api.github.com/repos/semaphoreui/semaphore/releases'
+        second = base + '?per_page=100&page=2'
         with patch.object(w, 'public_request', side_effect=[(json.dumps([release()]).encode(), f'<{second}>; rel="next"'), (b'[]', '')]) as api:
             self.assertEqual(len(w.all_releases(base)), 1)
             self.assertEqual(api.call_count, 2)
