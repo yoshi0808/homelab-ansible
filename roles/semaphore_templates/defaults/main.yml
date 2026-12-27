@@ -1141,7 +1141,10 @@ semaphore_schedules_report_dir: >-
 
 # Automatic reconcile is intentionally capped; explicit -e overrides are
 # available for a reviewed batch. Update cap is combined across templates+schedules.
-semaphore_reconcile_max_creates: 2
+# Temporarily 3 (2026-12-27): quory must create the weekly upgrade entry,
+# its quory check and the operator token template in one run. Return to 2
+# once that reconcile succeeds.
+semaphore_reconcile_max_creates: 3
 semaphore_reconcile_max_updates: 4
 # Reviewed, stable identity baseline for unmanaged Semaphore templates. The
 # daily reconcile compares the full normalized sorted list and never learns it.
