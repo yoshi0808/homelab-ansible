@@ -16,6 +16,13 @@
     that: semaphore_upgrade_current_version is match('^[0-9]+[.][0-9]+[.][0-9]+$')
     fail_msg: "Cannot parse installed Semaphore version; refusing to continue."
 
+- name: Refuse an accidental downgrade through the upgrade entry
+  ansible.builtin.assert:
+    that: semaphore_upgrade_target_version is version(semaphore_upgrade_current_version, '>=', version_type='semver')
+    fail_msg: >-
+      Refusing downgrade from {{ semaphore_upgrade_current_version }} to {{ semaphore_upgrade_target_version }}.
+      Select a newer target version, or use rollback=true to restore a saved generation.
+
 - name: Inspect consumer reading-path files
   ansible.builtin.stat:
     path: "{{ item }}"
@@ -61,10 +68,10 @@
   ansible.builtin.set_fact:
     semaphore_upgrade_self_job_lines: >-
       {{ semaphore_upgrade_running_jobs_raw.stdout_lines |
-         select('search', '[|]playbooks/semaphore_upgrade[.]yml[|]') | list }}
+         select('search', '[|]playbooks/semaphore_upgrade(_weekly)?[.]yml[|]') | list }}
     semaphore_upgrade_other_job_lines: >-
       {{ semaphore_upgrade_running_jobs_raw.stdout_lines |
-         reject('search', '[|]playbooks/semaphore_upgrade[.]yml[|]') | list }}
+         reject('search', '[|]playbooks/semaphore_upgrade(_weekly)?[.]yml[|]') | list }}
   when: semaphore_upgrade_reading_path_available
 
 - name: Require no other running job and at most this one upgrade job

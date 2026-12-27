@@ -41,7 +41,7 @@
   ansible.builtin.set_fact:
     semaphore_upgrade_origin_api_ids: >-
       {{ semaphore_upgrade_origin_api_rows.stdout_lines |
-         select('search', '[|]playbooks/semaphore_upgrade[.]yml[|]') |
+         select('search', '[|]playbooks/semaphore_upgrade(_weekly)?[.]yml[|]') |
          map('regex_replace', '^([0-9]+)[|].*$', '\1') | list }}
   when: semaphore_upgrade_origin_reading_path_available
 
@@ -54,7 +54,7 @@
       - >-
         select task.id from task join project__template tpl on task.template_id = tpl.id
         where task.status not in ('success', 'error', 'stopped')
-        and tpl.playbook = 'playbooks/semaphore_upgrade.yml';
+        and tpl.playbook in ('playbooks/semaphore_upgrade.yml', 'playbooks/semaphore_upgrade_weekly.yml');
   register: semaphore_upgrade_origin_db_rows
   changed_when: false
   when: not (semaphore_upgrade_origin_reading_path_available | bool)
@@ -67,18 +67,27 @@
            if semaphore_upgrade_origin_reading_path_available
            else semaphore_upgrade_origin_db_rows.stdout_lines }}
 
+- name: Read the controller launch identity without guessing from candidate rows
+  ansible.builtin.set_fact:
+    semaphore_upgrade_controller_job_id: "{{ lookup('env', 'SEMAPHORE_TASK_ID') | trim }}"
+
 - name: Reject ambiguous launching job identity
   ansible.builtin.assert:
     that:
       - >-
         (semaphore_upgrade_launched_by_semaphore and semaphore_upgrade_origin_rows.stdout_lines | length == 1) or
         (not semaphore_upgrade_launched_by_semaphore and semaphore_upgrade_origin_rows.stdout_lines | length == 0)
+      - >-
+        not semaphore_upgrade_launched_by_semaphore or semaphore_upgrade_controller_job_id | length == 0 or
+        (semaphore_upgrade_controller_job_id is match('^[1-9][0-9]*$') and
+         semaphore_upgrade_origin_rows.stdout_lines == [semaphore_upgrade_controller_job_id])
       - semaphore_upgrade_origin_rows.stdout_lines | reject('match', '^[0-9]+$') | list | length == 0
     fail_msg: >-
       Launching job observation disagrees with the execution shape:
       launched_by_semaphore={{ semaphore_upgrade_launched_by_semaphore }},
       matching_active_jobs={{ semaphore_upgrade_origin_rows.stdout_lines | length }}.
       Semaphore execution requires exactly one matching job; direct CLI execution requires zero.
+      A non-empty controller SEMAPHORE_TASK_ID must match the observed row.
 
 - name: Preserve launching job identity for detached observation
   ansible.builtin.set_fact:

@@ -1,0 +1,19 @@
+---
+# Read the existing role defaults instead of maintaining parallel path/name lists.
+semaphore_upgrade_weekly_upgrade_defaults: "{{ lookup('file', role_path + '/../semaphore_upgrade/defaults/main.yml') | from_yaml }}"
+semaphore_upgrade_weekly_template_defaults: "{{ lookup('file', role_path + '/../semaphore_templates/defaults/main.yml') | from_yaml }}"
+semaphore_upgrade_weekly_script: /usr/local/libexec/semaphore-upgrade-weekly
+semaphore_upgrade_weekly_detached_script: "{{ semaphore_upgrade_weekly_upgrade_defaults.semaphore_upgrade_script }}"
+semaphore_upgrade_weekly_state_root: "{{ semaphore_upgrade_weekly_upgrade_defaults.semaphore_upgrade_state_root }}"
+semaphore_upgrade_weekly_binary: "{{ semaphore_upgrade_weekly_upgrade_defaults.semaphore_upgrade_binary }}"
+semaphore_upgrade_weekly_config_path: "{{ semaphore_upgrade_weekly_upgrade_defaults.semaphore_upgrade_config }}"
+semaphore_upgrade_weekly_admin_token_file: "{{ semaphore_upgrade_weekly_template_defaults.semaphore_templates_token_path }}"
+semaphore_upgrade_weekly_project_name: "{{ semaphore_upgrade_weekly_template_defaults.semaphore_templates_project_name }}"
+semaphore_upgrade_weekly_inventory_name: "{{ semaphore_upgrade_weekly_template_defaults.semaphore_templates_inventory_name }}"
+semaphore_upgrade_weekly_environment_name: default
+semaphore_upgrade_weekly_repository_name: "{{ semaphore_upgrade_weekly_template_defaults.semaphore_templates_repository_name }}"
+semaphore_upgrade_weekly_releases_url: https://api.github.com/repos/semaphoreui/semaphore/releases
+semaphore_upgrade_weekly_api_url: "https://{{ inventory_hostname }}.internal:3000/api"
+semaphore_upgrade_weekly_run_file: /run/semaphore-upgrade-weekly.json
+semaphore_upgrade_weekly_token_file: /run/semaphore-upgrade-weekly-token
+semaphore_upgrade_weekly_result_file: "{{ semaphore_upgrade_weekly_upgrade_defaults.semaphore_upgrade_result_file }}"

@@ -45,7 +45,8 @@
 - name: Decide detached notification suppression in Ansible
   ansible.builtin.set_fact:
     semaphore_upgrade_notifications_suppressed: >-
-      {{ skip_notifications | default(false) | bool
+      {{ ((semaphore_upgrade_weekly_config | default({})).get('host', '') == 'ansy')
+         or skip_notifications | default(false) | bool
          or ansible_check_mode
          or (lookup('env', 'CLAUDECODE') | default('', true) | trim | length > 0) }}
 

@@ -1,0 +1,22 @@
+---
+- name: Collect a host state with root-only inputs
+  delegate_to: "{{ weekly_host }}"
+  block:
+    - name: Write collection inputs
+      ansible.builtin.copy:
+        dest: "{{ semaphore_upgrade_weekly_run_file }}"
+        owner: root
+        group: root
+        mode: "0600"
+        content: >-
+          {{ {'host': weekly_host, 'state_root': semaphore_upgrade_weekly_state_root,
+              'binary': semaphore_upgrade_weekly_binary} | to_nice_json }}
+    - name: Read the version hash and validated ledger
+      ansible.builtin.command:
+        argv: ["{{ semaphore_upgrade_weekly_script }}", collect, "{{ semaphore_upgrade_weekly_run_file }}"]
+      register: semaphore_upgrade_weekly_collected
+      changed_when: false
+    - name: Retain only public discovery inputs
+      ansible.builtin.set_fact:
+        semaphore_upgrade_weekly_observed: >-
+          {{ semaphore_upgrade_weekly_observed | default({}) | combine({weekly_host: semaphore_upgrade_weekly_collected.stdout | from_json}) }}

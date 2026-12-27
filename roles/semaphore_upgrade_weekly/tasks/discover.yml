@@ -1,0 +1,60 @@
+---
+- name: Discover without exposing credentials or raw API responses
+  block:
+    - name: Install weekly helpers on both hosts
+      ansible.builtin.include_tasks: deploy_pair.yml
+      loop: [quory, ansy]
+      loop_control:
+        loop_var: weekly_host
+
+    - name: Collect host versions and DB-independent records
+      ansible.builtin.include_tasks: collect.yml
+      loop: [quory, ansy]
+      loop_control:
+        loop_var: weekly_host
+
+    - name: Write discovery inputs on the controller
+      ansible.builtin.copy:
+        dest: "{{ semaphore_upgrade_weekly_run_file }}"
+        owner: root
+        group: root
+        mode: "0600"
+        content: >-
+          {{ {'releases_url': semaphore_upgrade_weekly_releases_url,
+              'ansy': semaphore_upgrade_weekly_observed.ansy,
+              'quory': semaphore_upgrade_weekly_observed.quory,
+              'allow_excluded_version': allow_excluded_version | default('')} | to_nice_json }}
+
+    - name: Read every release page and verify the selected package
+      ansible.builtin.command:
+        argv: ["{{ semaphore_upgrade_weekly_script }}", discover, "{{ semaphore_upgrade_weekly_run_file }}"]
+      register: semaphore_upgrade_weekly_discovery
+      changed_when: false
+
+    - name: Preserve the candidate for both host stages
+      ansible.builtin.set_fact:
+        semaphore_upgrade_weekly_plan: "{{ semaphore_upgrade_weekly_discovery.stdout | from_json }}"
+
+    - name: Notify when discovery is complete
+      ansible.builtin.include_tasks: notify.yml
+      vars:
+        weekly_message: >-
+          探索結果: {{ semaphore_upgrade_weekly_plan.status }}。
+          次のmajor: {{ semaphore_upgrade_weekly_plan.major_available | join(', ') | default('なし', true) }}。
+          ansy: {{ semaphore_upgrade_weekly_observed.ansy.version }}、quory: {{ semaphore_upgrade_weekly_observed.quory.version }}。
+          {{ '同じmajorの候補をansyで検証します。' if semaphore_upgrade_weekly_plan.status == 'candidate' else '版上げは行いません。' }}
+  rescue:
+    - name: Notify an indeterminate discovery
+      ansible.builtin.include_tasks: notify.yml
+      vars:
+        weekly_message: "新版の探索または両ホストの記録を確認できません。版上げを停止しました。"
+    - name: Stop on an indeterminate discovery
+      ansible.builtin.fail:
+        msg: "Weekly discovery failed; no candidate may be applied."
+  always:
+    - name: Remove discovery inputs on both hosts
+      ansible.builtin.file:
+        path: "{{ semaphore_upgrade_weekly_run_file }}"
+        state: absent
+      delegate_to: "{{ item }}"
+      loop: [quory, ansy]

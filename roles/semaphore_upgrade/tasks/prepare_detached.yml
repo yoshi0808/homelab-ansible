@@ -55,6 +55,10 @@
           - "{{ semaphore_upgrade_detached_config }}"
       register: semaphore_upgrade_systemd_run
       changed_when: true
+    - name: Transfer weekly token ownership to the accepted detached unit
+      ansible.builtin.set_fact:
+        semaphore_upgrade_weekly_handed_off: true
+      when: semaphore_upgrade_weekly_config | default({}) | length > 0
   rescue:
     - name: Remove unused webhook when detached unit creation fails
       ansible.builtin.file:

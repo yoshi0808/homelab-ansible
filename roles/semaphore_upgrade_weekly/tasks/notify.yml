@@ -1,0 +1,9 @@
+---
+# This include runs on the quory controller, even during the remote ansy stage.
+- name: Report weekly outcome from the controller
+  ansible.builtin.include_tasks: "{{ role_path }}/../common_slack/tasks/notify.yml"
+  vars:
+    slack_channel: patches
+    slack_status: info
+    slack_title: "Semaphore weekly"
+    slack_message: "{{ weekly_message }}"

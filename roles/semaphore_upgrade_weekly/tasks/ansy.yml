@@ -1,0 +1,89 @@
+---
+- name: Verify the ansy stage or reuse a matching pass
+  when:
+    - not ansible_check_mode
+    - hostvars.quory.semaphore_upgrade_weekly_plan.status == 'candidate'
+  block:
+    - name: Preserve the controller notification preference
+      ansible.builtin.set_fact:
+        semaphore_upgrade_weekly_skip_notifications: "{{ skip_notifications | default(false) | bool }}"
+
+    - name: Bound the wait beyond all detached timed phases
+      ansible.builtin.set_fact:
+        semaphore_upgrade_weekly_result_received: false
+        semaphore_upgrade_weekly_wait_seconds: >-
+          {{ (semaphore_upgrade_job_wait_timeout | default(semaphore_upgrade_weekly_upgrade_defaults.semaphore_upgrade_job_wait_timeout) | int)
+             + 2 * (semaphore_upgrade_smoke_timeout | default(semaphore_upgrade_weekly_upgrade_defaults.semaphore_upgrade_smoke_timeout) | int)
+             + 2 * (semaphore_upgrade_health_timeout | default(semaphore_upgrade_weekly_upgrade_defaults.semaphore_upgrade_health_timeout) | int)
+             + (semaphore_upgrade_smoke_api_timeout | default(semaphore_upgrade_weekly_upgrade_defaults.semaphore_upgrade_smoke_api_timeout) | int) + 300 }}
+
+    - name: Run a fresh ansy transaction when needed
+      ansible.builtin.include_tasks: stage.yml
+      when: not hostvars.quory.semaphore_upgrade_weekly_plan.skip_ansy
+
+    - name: Await this transaction's result without trusting an old file
+      ansible.builtin.slurp:
+        src: "{{ semaphore_upgrade_weekly_result_file }}"
+      register: semaphore_upgrade_weekly_ansy_result
+      until: >-
+        (semaphore_upgrade_weekly_ansy_result.content | default('e30=') | b64decode | from_json).get('transaction', '')
+        == hostvars.quory.semaphore_upgrade_weekly_plan.ansy_transaction
+      retries: "{{ (semaphore_upgrade_weekly_wait_seconds | int // 3) + 1 }}"
+      delay: 3
+      when: not hostvars.quory.semaphore_upgrade_weekly_plan.skip_ansy
+
+    - name: Record confirmed detached completion
+      ansible.builtin.set_fact:
+        semaphore_upgrade_weekly_result_received: true
+      when: not hostvars.quory.semaphore_upgrade_weekly_plan.skip_ansy
+
+    - name: Prepare correlated live-binary and pass-record verification
+      ansible.builtin.copy:
+        dest: "{{ semaphore_upgrade_weekly_run_file }}"
+        owner: root
+        group: root
+        mode: "0600"
+        content: >-
+          {{ {'host': 'ansy', 'state_root': semaphore_upgrade_weekly_state_root,
+              'binary': semaphore_upgrade_weekly_binary,
+              'result_file': semaphore_upgrade_weekly_result_file,
+              'version': hostvars.quory.semaphore_upgrade_weekly_plan.version,
+              'binary_sha256': hostvars.quory.semaphore_upgrade_weekly_plan.binary_sha256,
+              'transaction': hostvars.quory.semaphore_upgrade_weekly_plan.ansy_transaction,
+              'reuse': hostvars.quory.semaphore_upgrade_weekly_plan.skip_ansy,
+              'allow_excluded_version': allow_excluded_version | default(''),
+              'config': semaphore_upgrade_weekly_config_path,
+              'db': semaphore_upgrade_weekly_upgrade_defaults.semaphore_upgrade_db,
+              'api_url': semaphore_upgrade_weekly_api_url,
+              'admin_token_file': semaphore_upgrade_weekly_admin_token_file,
+              'project_name': semaphore_upgrade_weekly_project_name} | to_nice_json }}
+
+    - name: Verify result identity pass record live binary and notification suppression
+      ansible.builtin.command:
+        argv: ["{{ semaphore_upgrade_weekly_script }}", verify-result, "{{ semaphore_upgrade_weekly_run_file }}"]
+      changed_when: false
+
+    - name: Record permission to enter the quory stage
+      ansible.builtin.set_fact:
+        semaphore_upgrade_weekly_ansy_passed: true
+
+    - name: Notify the ansy result from quory
+      ansible.builtin.include_tasks: notify.yml
+      vars:
+        weekly_message: >-
+          ansyで {{ hostvars.quory.semaphore_upgrade_weekly_plan.version }} の版・binary・transaction・合格記録を確認しました。
+          {{ '指定に従いquoryの段へ進みます。' if proceed_to_quory | default(false) | bool else '既定どおりansyまでで停止します。quoryは変更していません。' }}
+  rescue:
+    - name: Report the ansy failure from quory
+      ansible.builtin.include_tasks: notify.yml
+      vars:
+        weekly_message: "ansyの版上げまたは合格記録を確認できません。quoryへは進みません。切り離し済みで終端を確認できない場合はtokenを保持し、TTLに任せます。"
+    - name: Stop before entering quory
+      ansible.builtin.fail:
+        msg: "The ansy stage failed or could not be correlated; quory is blocked."
+  always:
+    - name: Revoke the ansy token even after failure
+      ansible.builtin.include_tasks: cleanup.yml
+      when: >-
+        not (semaphore_upgrade_weekly_handed_off | default(false) | bool)
+        or (semaphore_upgrade_weekly_result_received | default(false) | bool)

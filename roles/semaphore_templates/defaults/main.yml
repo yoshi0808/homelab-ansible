@@ -378,6 +378,21 @@ semaphore_templates_catalog:
       - { name: rollback, title: rollback, required: true, description: "明示ロールバック", default_value: "true" }
       - { name: rollback_to, title: rollback_to, description: "復帰する旧版。空なら最新backup" }
 
+  # Stage 2: Yoshinobu classified the entry UN-SAFE and the read-only
+  # connection check SAFE. No weekly schedule is added here.
+  - playbook: playbooks/semaphore_upgrade_weekly.yml
+    class: UN-SAFE
+    title: "Semaphore upgrade weekly"
+    survey_vars:
+      - { name: proceed_to_quory, title: proceed_to_quory, default_value: "false", description: "ansy合格後にquoryへ進む" }
+      - { name: allow_excluded_version, title: allow_excluded_version, description: "この回だけ除外を外す版 X.Y.Z" }
+
+  - playbook: playbooks/semaphore_upgrade_quory_check.yml
+    class: SAFE
+    title: "Semaphore upgrade quory check"
+    survey_vars:
+      - { name: smoke_nonce, title: smoke_nonce, required: true, description: "起動ごとに生成するnonce" }
+
   # syslog_weekly_digest: Slack #syslogへパターン集計、controllerへ全文保存。
   # tester-gateはplaybooks/syslog_weekly_digest.ymlのヘッダを参照。
   # --checkでは収集を実行し、保存・期限切れ削除・Slack送信を抑止する。

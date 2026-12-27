@@ -1,0 +1,24 @@
+---
+- name: Remove this stage's token and temporary inputs
+  block:
+    - name: Write credential-free cleanup inputs
+      ansible.builtin.copy:
+        dest: "{{ semaphore_upgrade_weekly_run_file }}"
+        owner: root
+        group: root
+        mode: "0600"
+        content: >-
+          {{ {'api_url': semaphore_upgrade_weekly_api_url,
+              'token_file': semaphore_upgrade_weekly_token_file} | to_nice_json }}
+    - name: Revoke the token without exposing its value
+      ansible.builtin.command:
+        argv: ["{{ semaphore_upgrade_weekly_script }}", cleanup, "{{ semaphore_upgrade_weekly_run_file }}"]
+      changed_when: true
+  always:
+    - name: Remove temporary token and inputs even if revocation fails
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ semaphore_upgrade_weekly_token_file }}"
+        - "{{ semaphore_upgrade_weekly_run_file }}"

@@ -1,0 +1,33 @@
+---
+- name: Enter quory only after a verified ansy result and explicit selection
+  when:
+    - not ansible_check_mode
+    - hostvars.quory.semaphore_upgrade_weekly_plan.status == 'candidate'
+    - proceed_to_quory | default(false) | bool
+  block:
+    - name: Require the ansy acceptance gate
+      ansible.builtin.assert:
+        that: hostvars.ansy.semaphore_upgrade_weekly_ansy_passed | default(false) | bool
+        fail_msg: "No verified ansy result; refusing the quory stage."
+    - name: Preserve notification preference before entering the shared role
+      ansible.builtin.set_fact:
+        semaphore_upgrade_weekly_skip_notifications: "{{ skip_notifications | default(false) | bool }}"
+    - name: Prepare quory resources and transfer verification to detached
+      ansible.builtin.include_tasks: stage.yml
+  rescue:
+    - name: Report failure before or during detached handoff
+      ansible.builtin.include_tasks: notify.yml
+      vars:
+        weekly_message: "quoryの切り離し準備を完了できませんでした。切り離し済みなら最終結果はdetachedが通知します。"
+    - name: Fail the launching job
+      ansible.builtin.fail:
+        msg: "Could not complete the quory detached handoff."
+  always:
+    - name: Revoke locally only when detached did not accept ownership
+      ansible.builtin.include_tasks: cleanup.yml
+      when: not (semaphore_upgrade_weekly_handed_off | default(false) | bool)
+    - name: Remove credential-free inputs after successful handoff
+      ansible.builtin.file:
+        path: "{{ semaphore_upgrade_weekly_run_file }}"
+        state: absent
+      when: semaphore_upgrade_weekly_handed_off | default(false) | bool

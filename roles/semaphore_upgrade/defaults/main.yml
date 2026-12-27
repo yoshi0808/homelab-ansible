@@ -32,3 +32,6 @@ semaphore_upgrade_smoke_api_url: "{{ semaphore_upgrade_http_url | regex_replace(
 semaphore_upgrade_smoke_project_name: homelab-ansible
 semaphore_upgrade_smoke_timeout: 600
 semaphore_upgrade_smoke_api_timeout: 10
+
+# DB-independent exclusion/pass ledger. No token value is stored here.
+semaphore_upgrade_state_root: /var/lib/semaphore-upgrade

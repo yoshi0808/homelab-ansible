@@ -1,0 +1,16 @@
+---
+- name: Install weekly lifecycle helper
+  ansible.builtin.copy:
+    src: semaphore-upgrade-weekly.py
+    dest: "{{ semaphore_upgrade_weekly_script }}"
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the shared detached verification implementation
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../semaphore_upgrade/files/semaphore-upgrade-detached.py"
+    dest: "{{ semaphore_upgrade_weekly_detached_script }}"
+    owner: root
+    group: root
+    mode: "0755"

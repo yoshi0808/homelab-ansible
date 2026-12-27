@@ -1,0 +1,6 @@
+---
+- name: Install helpers without connecting from ansy to quory
+  delegate_to: "{{ weekly_host }}"
+  block:
+    - name: Deploy weekly and detached scripts
+      ansible.builtin.import_tasks: deploy.yml

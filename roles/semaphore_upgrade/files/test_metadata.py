@@ -1,5 +1,6 @@
 """Render real transaction task bodies and consume them in local Ansible only."""
 import json
+import secrets
 import os
 from pathlib import Path
 import subprocess
@@ -24,7 +25,7 @@ class MetadataTests(unittest.TestCase):
     def test_real_upgrade_rollback_metadata_jinja_and_baseline_validation(self):
         with tempfile.TemporaryDirectory(prefix='semaphore-metadata-', dir='/tmp') as tmp:
             root = Path(tmp)
-            synthetic_token = 'synthetic-ansible-file-content-must-not-be-printed'
+            synthetic_token = secrets.token_hex(32)
             (root / 'token').write_text(synthetic_token)
             (root / 'token').chmod(0o644)  # Always invalid, including under root.
             upgrade = named('upgrade.yml', 'Write detached transaction metadata')

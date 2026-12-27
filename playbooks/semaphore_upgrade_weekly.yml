@@ -1,0 +1,50 @@
+---
+# Run from quory without --limit. Default stops after ansy; proceeding requires
+# -e proceed_to_quory=true. A named allow_excluded_version=X.Y.Z overrides that
+# version's exclusion for this invocation. No schedule is installed.
+# tester-gate: check-mode-native — --checkは入力検証と段取り表示のみ。探索・台帳・API資源・token・download・版上げ・通知は通常実行に限定する
+- name: Require the complete weekly inventory before selecting any host
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  any_errors_fatal: true
+  tasks:
+    - name: Reject missing targets and partial entry limits
+      ansible.builtin.assert:
+        that:
+          - lookup('env', 'SEMAPHORE_TASK_ID') | trim | length > 0
+          - "'quory' in hostvars"
+          - "'ansy' in hostvars"
+          - ansible_limit | default('') | length == 0
+        fail_msg: "The weekly entry requires quory and ansy and must run without --limit."
+
+- name: Discover a weekly Semaphore candidate on quory
+  hosts: quory
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  roles:
+    - semaphore_upgrade_weekly
+
+- name: Verify the candidate on ansy from quory
+  hosts: ansy
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Execute the ansy stage
+      ansible.builtin.include_role:
+        name: semaphore_upgrade_weekly
+        tasks_from: ansy
+
+- name: Optionally upgrade quory and let detached report the final result
+  hosts: quory
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Execute the explicit quory stage
+      ansible.builtin.include_role:
+        name: semaphore_upgrade_weekly
+        tasks_from: quory

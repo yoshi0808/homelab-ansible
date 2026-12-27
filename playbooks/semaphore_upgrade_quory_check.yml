@@ -1,0 +1,35 @@
+---
+# tester-gate: safe-readonly — 接続先はansyだけ。接続確認・nonce表示・assertだけを行い、外部通知や状態変更は行わない
+- name: Require the ansy target before running the connection check
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  any_errors_fatal: true
+  tasks:
+    - name: Reject a missing ansy target
+      ansible.builtin.assert:
+        that:
+          - "'ansy' in hostvars"
+          - ansible_limit | default('') | length == 0
+        fail_msg: "The connection-check inventory must contain ansy; --limit is not supported."
+
+- name: Verify quory can complete a read-only job through its registered ansy key
+  hosts: ansy
+  gather_facts: false
+  become: false
+  tasks:
+    - name: Require a launch nonce and the single ansy target
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all == ['ansy']
+          - inventory_hostname == 'ansy'
+          - smoke_nonce is defined
+          - smoke_nonce is string
+          - smoke_nonce is match('^[a-f0-9]{64}$')
+    - name: Exercise the registered connection to ansy
+      ansible.builtin.ping:
+
+    - name: Echo the launch nonce from ansy
+      ansible.builtin.debug:
+        msg: "{{ smoke_nonce }}"

@@ -20,6 +20,9 @@
 # baseline requires explicit skip_reading_path_check=true. Rollback success
 # covers restoration checks only; job execution on the restored version is
 # not verified. Smoke is never run after restore.
+# Upgrade refuses older target versions; rollback=true remains available.
+# Weekly orchestration lives in semaphore_upgrade_weekly.yml. Origin matching
+# accepts both entries and checks SEMAPHORE_TASK_ID when supplied inside the service cgroup.
 #
 # tester-gate: check-mode-native — --checkで実データの診断と予定動作の表示を行い、backup・download・transaction書込み・package/service操作・detached起動・Slack送信は通常実行だけに限る
 - name: Upgrade Semaphore one host at a time

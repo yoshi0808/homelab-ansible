@@ -6,10 +6,17 @@
   vars:
     semaphore_upgrade_test_root: /tmp/semaphore-upgrade-test-capture-origin
     semaphore_upgrade_query_command: /tmp/semaphore-upgrade-test-capture-origin/bin/query
+    semaphore_upgrade_fixture_origin_playbook: >-
+      playbooks/semaphore_upgrade{{ '_weekly' if semaphore_upgrade_fixture_weekly | default(false) | bool else '' }}.yml
     semaphore_upgrade_db: /tmp/semaphore-upgrade-test-capture-origin/semaphore.db
   environment:
     PATH: "/tmp/semaphore-upgrade-test-capture-origin/bin:/usr/bin:/bin"
   tasks:
+    - name: Require the independent fixture controller identity
+      ansible.builtin.assert:
+        that: lookup('env', 'SEMAPHORE_TASK_ID') == '986'
+        fail_msg: "Run with SEMAPHORE_TASK_ID=986; this fixture never guesses the launching row."
+
     - name: Create fixture command directory
       ansible.builtin.file:
         path: "{{ semaphore_upgrade_test_root }}/bin"
@@ -37,7 +44,7 @@
         - name: query
           content: |
             #!/bin/sh
-            printf '%s\n' '986|Semaphore upgrade|playbooks/semaphore_upgrade.yml|running|start'
+            printf '%s\n' '986|Semaphore upgrade|{{ semaphore_upgrade_fixture_origin_playbook }}|running|start'
         - name: sqlite3
           content: |
             #!/bin/sh

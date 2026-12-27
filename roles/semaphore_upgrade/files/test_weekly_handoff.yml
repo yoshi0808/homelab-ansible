@@ -1,0 +1,125 @@
+---
+# Coordinator only: sudo is required for the real copy/file task ownership.
+# All executables and outputs are fake and confined to a fresh /tmp directory.
+- name: Verify production handoff without systemd or external APIs
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: true
+  vars:
+    semaphore_upgrade_notifications_suppressed: true
+    semaphore_upgrade_weekly_config: {weekly: true}
+    semaphore_upgrade_weekly_handed_off: false
+    semaphore_upgrade_unit: fixture-only
+  tasks:
+    - name: Allocate a root-only temporary fixture
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: semaphore-weekly-handoff-
+      register: semaphore_upgrade_fixture
+
+    - name: Test handoff with fake commands
+      environment:
+        PATH: "{{ semaphore_upgrade_fixture.path }}/bin:/usr/bin:/bin"
+      block:
+        - name: Create the fake command directory
+          ansible.builtin.file:
+            path: "{{ semaphore_upgrade_fixture.path }}/bin"
+            state: directory
+            mode: "0700"
+
+        - name: Create fake systemd commands
+          ansible.builtin.copy:
+            dest: "{{ semaphore_upgrade_fixture.path }}/bin/{{ item.name }}"
+            mode: "0700"
+            content: "{{ item.content }}"
+          loop:
+            - name: systemctl
+              content: |
+                #!/bin/sh
+                if [ "$1" = 'is-active' ]; then printf '%s\n' inactive; exit 3; fi
+                if [ -e '{{ semaphore_upgrade_fixture.path }}/acceptance-fails' ]; then exit 1; fi
+                printf '%s\n' active
+            - name: systemd-run
+              content: |
+                #!/bin/sh
+                if [ -e '{{ semaphore_upgrade_fixture.path }}/launch-fails' ]; then exit 1; fi
+                exit 0
+
+        - name: Set temporary paths only
+          ansible.builtin.set_fact:
+            semaphore_upgrade_script: "{{ semaphore_upgrade_fixture.path }}/detached"
+            semaphore_upgrade_detached_config: "{{ semaphore_upgrade_fixture.path }}/transaction.json"
+            semaphore_upgrade_webhook_file: "{{ semaphore_upgrade_fixture.path }}/webhook"
+            semaphore_upgrade_notification_suppress_marker: "{{ semaphore_upgrade_fixture.path }}/suppressed"
+            semaphore_upgrade_result_file: "{{ semaphore_upgrade_fixture.path }}/result"
+
+        - name: Exercise accepted ownership using the real include
+          ansible.builtin.include_role:
+            name: semaphore_upgrade
+            tasks_from: prepare_detached
+
+        - name: Require ownership to transfer on systemd-run success
+          ansible.builtin.assert:
+            that: semaphore_upgrade_weekly_handed_off is sameas true
+
+        - name: Model a later acceptance-query failure
+          ansible.builtin.file:
+            path: "{{ semaphore_upgrade_fixture.path }}/acceptance-fails"
+            state: touch
+            mode: "0600"
+
+        - name: Reset observed handoff
+          ansible.builtin.set_fact:
+            semaphore_upgrade_weekly_handed_off: false
+            semaphore_upgrade_fixture_failed: false
+
+        - name: Observe acceptance failure after launch
+          block:
+            - name: Run real handoff with an unavailable acceptance query
+              ansible.builtin.include_role:
+                name: semaphore_upgrade
+                tasks_from: prepare_detached
+          rescue:
+            - name: Observe the failure
+              ansible.builtin.set_fact:
+                semaphore_upgrade_fixture_failed: true
+
+        - name: Keep ownership with detached after successful launch
+          ansible.builtin.assert:
+            that:
+              - semaphore_upgrade_fixture_failed
+              - semaphore_upgrade_weekly_handed_off
+
+        - name: Model a launch failure
+          ansible.builtin.file:
+            path: "{{ semaphore_upgrade_fixture.path }}/launch-fails"
+            state: touch
+            mode: "0600"
+
+        - name: Reset launch observation
+          ansible.builtin.set_fact:
+            semaphore_upgrade_weekly_handed_off: false
+            semaphore_upgrade_fixture_failed: false
+
+        - name: Observe launch failure
+          block:
+            - name: Run real handoff with rejected unit creation
+              ansible.builtin.include_role:
+                name: semaphore_upgrade
+                tasks_from: prepare_detached
+          rescue:
+            - name: Observe the launch failure
+              ansible.builtin.set_fact:
+                semaphore_upgrade_fixture_failed: true
+
+        - name: Keep cleanup with the entry on launch failure
+          ansible.builtin.assert:
+            that:
+              - semaphore_upgrade_fixture_failed
+              - not semaphore_upgrade_weekly_handed_off
+      always:
+        - name: Remove this fixture's files
+          ansible.builtin.file:
+            path: "{{ semaphore_upgrade_fixture.path }}"
+            state: absent

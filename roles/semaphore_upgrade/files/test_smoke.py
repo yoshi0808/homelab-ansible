@@ -1,3 +1,4 @@
+import secrets
 """Loopback-only Semaphore API fixtures; all host/service actions are mocked."""
 from contextlib import contextmanager, redirect_stdout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,7 +24,7 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
 # Synthetic, never an authentication credential for a real service.
-FIXTURE_TOKEN = 'local-fixture-credential-must-never-be-reported'
+FIXTURE_TOKEN = secrets.token_hex(32)
 
 
 class FakeAPI(ThreadingHTTPServer):
@@ -261,7 +262,7 @@ class SmokeTests(unittest.TestCase):
         link.symlink_to(self.token)
         with self.assertRaises(OSError):
             mod.smoke_token(link)
-        for content in ('', 'two lines\ncredential', 'x' * 16385):
+        for content in ('', secrets.token_hex(8) + '\n' + secrets.token_hex(8), secrets.token_hex(8193)):
             self.token.write_text(content)
             with self.root_file_metadata(), self.assertRaises(mod.SmokeFailure):
                 mod.smoke_token(self.token)

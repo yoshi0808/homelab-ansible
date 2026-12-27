@@ -1,0 +1,56 @@
+---
+- name: Prepare verification resources before baseline and backup
+  ansible.builtin.copy:
+    dest: "{{ semaphore_upgrade_weekly_run_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+    content: >-
+      {{ {'host': inventory_hostname, 'api_url': semaphore_upgrade_weekly_api_url,
+          'admin_token_file': semaphore_upgrade_weekly_admin_token_file,
+          'project_name': semaphore_upgrade_weekly_project_name,
+          'inventory_name': semaphore_upgrade_weekly_inventory_name,
+          'environment_name': semaphore_upgrade_weekly_environment_name,
+          'repository_name': semaphore_upgrade_weekly_repository_name,
+          'binary': semaphore_upgrade_weekly_binary, 'config': semaphore_upgrade_weekly_config_path,
+          'token_file': semaphore_upgrade_weekly_token_file,
+          'transaction': hostvars.quory.semaphore_upgrade_weekly_plan.transaction} | to_nice_json }}
+
+- name: Ensure resources match and issue a short-lived task_runner token
+  ansible.builtin.command:
+    argv: ["{{ semaphore_upgrade_weekly_script }}", provision, "{{ semaphore_upgrade_weekly_run_file }}"]
+  register: semaphore_upgrade_weekly_resources
+  changed_when: true
+  no_log: true
+
+- name: Build the detached weekly metadata without token values
+  ansible.builtin.set_fact:
+    semaphore_upgrade_weekly_config:
+      weekly: true
+      weekly_project_id: "{{ (semaphore_upgrade_weekly_resources.stdout | from_json).project_id }}"
+      host: "{{ inventory_hostname }}"
+      transaction: "{{ hostvars.quory.semaphore_upgrade_weekly_plan.transaction }}"
+      config: "{{ semaphore_upgrade_weekly_config_path }}"
+      weekly_state_root: "{{ semaphore_upgrade_weekly_state_root }}"
+    semaphore_upgrade_weekly_handed_off: false
+
+
+- name: Apply the selected version and detach verification  # noqa: var-naming[no-role-prefix]
+  ansible.builtin.include_role:
+    name: semaphore_upgrade
+  vars:
+    semaphore_upgrade_target_version: "{{ hostvars.quory.semaphore_upgrade_weekly_plan.version }}"
+    semaphore_upgrade_target_edition: community
+    semaphore_upgrade_target_deb_sha256: "{{ hostvars.quory.semaphore_upgrade_weekly_plan.deb_sha256 }}"
+    semaphore_upgrade_target_binary_sha256: "{{ hostvars.quory.semaphore_upgrade_weekly_plan.binary_sha256 }}"
+    semaphore_upgrade_smoke_template_id: "{{ (semaphore_upgrade_weekly_resources.stdout | from_json).template_id }}"
+    semaphore_upgrade_smoke_token_file: "{{ semaphore_upgrade_weekly_token_file }}"
+    semaphore_upgrade_smoke_api_url: "{{ semaphore_upgrade_weekly_api_url }}"
+    semaphore_upgrade_smoke_project_name: "{{ semaphore_upgrade_weekly_project_name }}"
+    semaphore_upgrade_skip_reading_path_check: "{{ inventory_hostname == 'ansy' }}"
+    semaphore_upgrade_state_root: "{{ semaphore_upgrade_weekly_state_root }}"
+    skip_notifications: "{{ true if inventory_hostname == 'ansy' else (semaphore_upgrade_weekly_skip_notifications | bool) }}"
+    semaphore_upgrade_binary: "{{ semaphore_upgrade_weekly_binary }}"
+    semaphore_upgrade_config: "{{ semaphore_upgrade_weekly_config_path }}"
+    semaphore_upgrade_script: "{{ semaphore_upgrade_weekly_detached_script }}"
+    semaphore_upgrade_result_file: "{{ semaphore_upgrade_weekly_result_file }}"

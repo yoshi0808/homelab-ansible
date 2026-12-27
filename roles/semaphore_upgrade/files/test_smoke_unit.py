@@ -1,3 +1,4 @@
+import secrets
 """Smoke unit tests without HTTP transport; complement test_smoke.py, not a replacement."""
 from contextlib import contextmanager, redirect_stdout
 import importlib.util
@@ -18,7 +19,7 @@ spec = importlib.util.spec_from_file_location(
     'detached', Path(__file__).with_name('semaphore-upgrade-detached.py'))
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
-FIXTURE_TOKEN = 'synthetic-token-for-isolated-unit-tests'
+FIXTURE_TOKEN = secrets.token_hex(32)
 
 
 class Response(io.BytesIO):
@@ -194,7 +195,7 @@ class SmokeUnitTests(unittest.TestCase):
         with self.assertRaisesRegex(mod.SmokeFailure, '0600'):
             self.run_smoke()
         self.token.chmod(0o600)
-        for content in ('', 'two\nparts', 'x' * 16385):
+        for content in ('', secrets.token_hex(8) + '\n' + secrets.token_hex(8), secrets.token_hex(8193)):
             self.token.write_text(content)
             with self.subTest(size=len(content)), self.assertRaises(mod.SmokeFailure):
                 self.run_smoke()

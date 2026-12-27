@@ -138,6 +138,8 @@
     content: >-
       {{ {
         'mode': 'upgrade',
+        'host': inventory_hostname,
+        'weekly_state_root': semaphore_upgrade_state_root,
         'origin_job_id': semaphore_upgrade_origin_job_id,
         'job_wait_timeout': semaphore_upgrade_job_wait_timeout | int,
         'service': semaphore_upgrade_service,
@@ -147,6 +149,8 @@
         'db_gid': semaphore_upgrade_current_db.stat.gid,
         'db_mode': semaphore_upgrade_current_db.stat.mode,
         'backup_dir': semaphore_upgrade_backup_dir,
+        'backup_root': semaphore_upgrade_backup_root,
+        'work_root': semaphore_upgrade_work_root,
         'current_version': semaphore_upgrade_current_version,
         'current_binary_sha256': semaphore_upgrade_current_binary.stat.checksum,
         'current_edition': semaphore_upgrade_current_edition,
@@ -170,7 +174,7 @@
         'notification_suppress_marker': semaphore_upgrade_notification_suppress_marker,
         'skip_notifications': semaphore_upgrade_notifications_suppressed | bool,
         'result_file': semaphore_upgrade_result_file
-      } | combine((semaphore_upgrade_smoke_config | default({}))
+      } | combine(semaphore_upgrade_weekly_config | default({})) | combine((semaphore_upgrade_smoke_config | default({}))
           if semaphore_upgrade_smoke_template_id is defined else {}) | to_nice_json }}
 
 - name: Read MainPID after preflight and backup

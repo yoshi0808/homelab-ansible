@@ -8,6 +8,7 @@ import json
 import os
 import pathlib
 import pwd
+import re
 import secrets
 import signal
 import stat
@@ -250,6 +251,10 @@ class SmokeFailure(RuntimeError):
     """Only fixed diagnostics may cross the credential/API response boundary."""
 
 
+class SmokeTerminalFailure(SmokeFailure):
+    """A positively observed error/stopped job, eligible for one retry."""
+
+
 class NoSmokeRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -306,8 +311,10 @@ def smoke_api(smoke, token, method, path, deadline, payload=None):
             # Ignore controller proxy settings; never redirect the Bearer token.
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoSmokeRedirect())
             with opener.open(request, timeout=timeout) as response:
-                if response.status not in ((200, 201) if method == "POST" else (200,)):
+                if response.status not in ((200, 201, 204) if method in ("POST", "DELETE") else (200,)):
                     raise SmokeFailure("smoke API returned an unsuccessful status")
+                if method == "DELETE" or response.status == 204:
+                    return None
                 raw = response.read(8 * 1024 * 1024 + 1)
                 if len(raw) > 8 * 1024 * 1024:
                     raise SmokeFailure("smoke API response is too large")
@@ -357,6 +364,10 @@ def run_smoke(cfg, result):
                 raise SmokeFailure("smoke launch response is invalid")
             task_id = task["id"]
             result["smoke"]["task_id"] = task_id
+            used = cfg.setdefault("_smoke_task_ids", [])
+            if task_id in used:
+                raise SmokeFailure("smoke API reused a job id")
+            used.append(task_id)
             while True:
                 task = smoke_api(smoke, token, "GET", f"{prefix}/{task_id}", deadline)
                 if (not isinstance(task, dict) or type(task.get("id")) is not int
@@ -367,7 +378,8 @@ def run_smoke(cfg, result):
                 if status == "success":
                     break
                 if status in ("error", "stopped"):
-                    raise SmokeFailure("smoke task ended unsuccessfully")
+                    result["smoke"]["terminal_status"] = status
+                    raise SmokeTerminalFailure("smoke task ended unsuccessfully")
                 if status not in ("waiting", "starting", "running"):
                     raise SmokeFailure("smoke task status is unknown")
                 remaining = deadline - time.monotonic()
@@ -388,6 +400,208 @@ def run_smoke(cfg, result):
     except Exception:
         raise SmokeFailure("smoke configuration or token file is invalid") from None
 
+
+
+def checked_smoke(cfg, result, *, before_stop=False):
+    """Weekly precheck runs once; only confirmed terminal failures retry."""
+    if not cfg.get("weekly") or (not before_stop and cfg.get("host") != "quory"):
+        run_smoke(cfg, result)
+        return
+    attempts = []
+    result["precheck" if before_stop else "smoke_attempts"] = attempts
+    for attempt in range(1 if before_stop else 2):
+        observed = {}
+        try:
+            run_smoke(cfg, observed)
+            attempts.append(observed.get("smoke", {}))
+            result["smoke"] = observed.get("smoke", {})
+            return
+        except SmokeTerminalFailure:
+            result["smoke"] = observed.get("smoke", {})
+            attempts.append(observed.get("smoke", {}))
+            if before_stop or attempt == 1:
+                raise
+        except Exception:
+            result["smoke"] = observed.get("smoke", {})
+            attempts.append(observed.get("smoke", {}))
+            raise
+
+
+def state_read(root, host, *, initialize=False, allow_blocked=False):
+    """A missing file inside an existing directory is corruption, not empty."""
+    root = pathlib.Path(root)
+    if initialize and not root.exists():
+        root.mkdir(mode=0o700, parents=True)
+        write_result(root / "state.json", {"schema": 1, "host": host, "excluded": [], "passed": []})
+    meta = root.stat()
+    if root.is_symlink() or meta.st_uid != 0 or stat.S_IMODE(meta.st_mode) != 0o700:
+        raise RuntimeError("weekly state directory must be root-owned mode 0700")
+    if (root / "blocked").exists() and not allow_blocked:
+        raise RuntimeError("weekly state has an incomplete write")
+    # Test writability as well as readability, without rewriting the state.
+    probe = root / ("probe-" + secrets.token_hex(16))
+    fd = os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    os.close(fd)
+    probe.unlink()
+    path = root / "state.json"
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "r") as stream:
+        meta = os.fstat(stream.fileno())
+        if meta.st_uid != 0 or not stat.S_ISREG(meta.st_mode) or stat.S_IMODE(meta.st_mode) != 0o600:
+            raise RuntimeError("weekly state file must be root-owned mode 0600")
+        value = json.load(stream)
+    validate_state(value, host)
+    return value
+
+
+def valid_version(value):
+    return isinstance(value, str) and re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", value) is not None
+
+
+def validate_state(value, host):
+    if (not isinstance(value, dict) or value.get("schema") != 1 or value.get("host") != host
+            or not isinstance(value.get("excluded"), list) or not isinstance(value.get("passed"), list)):
+        raise RuntimeError("weekly state shape or host is invalid")
+    if any(not valid_version(v) for v in value["excluded"]) or len(set(value["excluded"])) != len(value["excluded"]):
+        raise RuntimeError("weekly exclusion list is invalid")
+    for row in value["passed"]:
+        if (not isinstance(row, dict) or row.get("host") != host or not valid_version(row.get("version"))
+                or not re.fullmatch(r"[a-f0-9]{64}", str(row.get("binary_sha256", "")))
+                or not re.fullmatch(r"[a-f0-9]{32}", str(row.get("transaction", "")))):
+            raise RuntimeError("weekly pass record is invalid")
+
+
+def mark_blocked(root):
+    root = pathlib.Path(root)
+    fd = os.open(root / "blocked", os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as stream:
+        stream.write("state update incomplete\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def state_write(root, value, *, marked=False):
+    root = pathlib.Path(root)
+    validate_state(value, value["host"])
+    if not marked:
+        mark_blocked(root)
+    write_result(root / "state.json", value)
+    (root / "blocked").unlink()
+
+
+def exclude_version(cfg, version_to_exclude):
+    if not cfg.get("weekly_state_root"):
+        return
+    root = pathlib.Path(cfg["weekly_state_root"])
+    new = not root.exists()
+    if new:
+        root.mkdir(mode=0o700, parents=True)
+    already_blocked = (root / "blocked").exists()
+    mark_blocked(root)
+    if already_blocked:
+        raise RuntimeError("previous exclusion update is incomplete")
+    if new:
+        write_result(root / "state.json", {"schema": 1, "host": cfg["host"], "excluded": [], "passed": []})
+    state = state_read(root, cfg["host"], allow_blocked=True)
+    if version_to_exclude not in state["excluded"]:
+        state["excluded"].append(version_to_exclude)
+    state["passed"] = [row for row in state["passed"] if row["version"] != version_to_exclude]
+    state_write(root, state, marked=True)
+
+
+def exclude_before_restore(cfg, version_to_exclude):
+    try:
+        exclude_version(cfg, version_to_exclude)
+    except Exception:
+        # Restoration must remain available even if the marker itself cannot
+        # be written. Never expose raw file/API/credential exceptions.
+        cfg["_exclusion_error"] = "exclusion record incomplete; blocked marker may be unavailable"
+
+
+def record_success(cfg):
+    if not cfg.get("weekly"):
+        return
+    row = {"host": cfg["host"], "version": cfg["target_version"],
+           "binary_sha256": cfg["target_binary_sha256"], "transaction": cfg["transaction"]}
+    state = state_read(cfg["weekly_state_root"], cfg["host"])
+    # An explicit one-run override permits a fresh run, never an old pass.
+    state["passed"] = [p for p in state["passed"] if p["version"] != row["version"]] + [row]
+    state_write(cfg["weekly_state_root"], state)
+
+
+def record_outcome(cfg, result):
+    """Persist only final weekly upgrade outcomes, outside the restored DB."""
+    if not cfg.get("weekly") or cfg.get("mode") != "upgrade":
+        return
+    row = {"status": result["status"], "host": cfg["host"],
+           "version": cfg["target_version"], "binary_sha256": cfg["target_binary_sha256"],
+           "transaction": cfg["transaction"]}
+    if row["status"] not in ("success", "failed", "aborted"):
+        raise RuntimeError("generation outcome is invalid")
+    validate_state({"schema": 1, "host": cfg["host"], "excluded": [], "passed": [row]}, cfg["host"])
+    write_result(pathlib.Path(cfg["backup_dir"]) / "outcome.json", row)
+
+
+def prune_generations(cfg):
+    root = pathlib.Path(cfg["backup_root"])
+    if root.is_symlink() or pathlib.Path(cfg["work_root"]).is_symlink():
+        raise RuntimeError("generation roots must not be symlinks")
+    pattern = r"[0-9]{8}T[0-9]{6}[+]0900-from-[0-9]+[.][0-9]+[.][0-9]+"
+    recorded = []
+    for path in root.iterdir():
+        if path.is_symlink() or not path.is_dir() or not re.fullmatch(pattern, path.name):
+            continue
+        outcome = path / "outcome.json"
+        if outcome.is_symlink() or not outcome.exists():
+            continue  # Legacy and indeterminate generations are protected.
+        value = json.loads(outcome.read_text())
+        if not isinstance(value, dict) or value.get("status") not in ("success", "failed", "aborted"):
+            raise RuntimeError("generation outcome is invalid")
+        validate_state({"schema": 1, "host": cfg["host"], "excluded": [], "passed": [value]}, cfg["host"])
+        recorded.append((path, value["status"]))
+    successes = sorted(p.name for p, status in recorded if status == "success")
+    if len(successes) < 2:
+        return
+    cutoff = successes[-2]
+    protected = {str(pathlib.Path(cfg["backup_dir"]).resolve())}
+    for path, _status in recorded:
+        if path.name >= cutoff or str(path.resolve()) in protected:
+            continue
+        shutil.rmtree(path)
+        work = pathlib.Path(cfg["work_root"]) / path.name.split("-from-", 1)[0]
+        if work.is_dir() and not work.is_symlink():
+            shutil.rmtree(work)
+
+
+def revoke_smoke(cfg):
+    if not cfg.get("weekly") or cfg.get("host") != "quory" or not cfg.get("smoke"):
+        return
+    smoke = cfg["smoke"]
+    path = pathlib.Path(smoke["token_file"])
+    try:
+        if path.exists():
+            token = smoke_token(path)
+            # No raw URL or exception can escape: the token occurs in the API path.
+            smoke_api(smoke, token, "DELETE", "/user/tokens/" + urllib.parse.quote(token, safe=""),
+                      time.monotonic() + smoke["api_timeout"])
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def assert_notifications_disabled(cfg):
+    if not cfg.get("weekly") or cfg.get("host") != "ansy":
+        return
+    config = json.loads(pathlib.Path(cfg["config"]).read_text())
+    if config.get("slack_alert") is not False:
+        raise RuntimeError("ansy slack_alert must be false")
+    with closing(sqlite3.connect(f"file:{cfg['db']}?mode=ro", uri=True)) as conn:
+        rows = conn.execute("select alert from project where id=?", (cfg["weekly_project_id"],)).fetchall()
+    if rows != [(0,)]:
+        raise RuntimeError("ansy project alert must be zero")
 
 def stop(service):
     run(["systemctl", "stop", service])
@@ -455,6 +669,7 @@ def restore(cfg):
         cfg["current_binary_sha256"],
         cfg["baseline"],
     )
+    assert_notifications_disabled(cfg)
 
 
 def notify(webhook_file, title, message):
@@ -479,9 +694,18 @@ def write_result(path, result):
     target = pathlib.Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_suffix(".tmp")
-    temporary.write_text(json.dumps(result, sort_keys=True) + "\n", encoding="utf-8")
-    os.chmod(temporary, 0o600)
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        os.fchmod(stream.fileno(), 0o600)
+        stream.write(json.dumps(result, sort_keys=True) + "\n")
+        stream.flush()
+        os.fsync(stream.fileno())
     temporary.replace(target)
+    directory_fd = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
 
 
 def write_result_best_effort(configured_path, result):
@@ -528,6 +752,13 @@ def main():
         # The unit can be active while waiting here. Ansible can finish and
         # Semaphore can persist the launching row before any service stop.
         wait_for_jobs(cfg)
+        if cfg.get("weekly") and cfg.get("host") == "quory" and cfg["mode"] == "upgrade":
+            try:
+                checked_smoke(cfg, result, before_stop=True)
+                wait_for_jobs(cfg)
+            except Exception:
+                raise BoundaryTimeout("旧版の確認ジョブを確認できないため中止します") from None
+        assert_notifications_disabled(cfg)
         boundary_crossed = True
         if cfg["mode"] == "upgrade":
             result["service_stop_attempted"] = True
@@ -540,8 +771,11 @@ def main():
                 cfg["target_binary_sha256"],
                 cfg["baseline"],
             )
-            run_smoke(cfg, result)
+            checked_smoke(cfg, result)
+            record_success(cfg)
             result = {
+                **({"precheck": result["precheck"]} if "precheck" in result else {}),
+                **({"smoke_attempts": result["smoke_attempts"]} if "smoke_attempts" in result else {}),
                 **({"smoke": result["smoke"]} if "smoke" in result else {}),
                 "status": "success",
                 "mode": "upgrade",
@@ -567,6 +801,7 @@ def main():
             )
             sqlite_backup(cfg["db"], current / "semaphore.db")
             shutil.copy2(cfg["binary"], current / "semaphore.bin")
+            exclude_before_restore(cfg, rollback_recovery["version"])
             result["binary_unchanged"] = False
             result["service_stop_attempted"] = True
             restore(cfg)
@@ -596,6 +831,7 @@ def main():
                 result["recovery_error"] = str(recovery_error)[:500]
         elif cfg.get("mode") == "upgrade":
             try:
+                exclude_before_restore(cfg, cfg["target_version"])
                 restore(cfg)
                 result["rollback"] = "success"
                 result["rollback_verification"] = ROLLBACK_VERIFICATION
@@ -624,6 +860,34 @@ def main():
                 result["pre_rollback_recovery"] = "failed"
                 result["recovery_error"] = str(recovery_error)[:500]
     finally:
+        if cfg.get("_exclusion_error"):
+            result["exclusion_error"] = cfg["_exclusion_error"]
+            result["status"] = "failed"
+            result.setdefault("error", cfg["_exclusion_error"])
+            exit_code = 1
+        if cfg.get("transaction"):
+            result.update(transaction=cfg["transaction"], host=cfg["host"],
+                          binary_sha256=cfg["target_binary_sha256"])
+        try:
+            revoke_smoke(cfg)
+        except Exception:
+            result["token_cleanup"] = "failed; token file removed; expiry remains enforced"
+            result["status"] = "failed"
+            exit_code = 1
+        try:
+            record_outcome(cfg, result)
+            if cfg.get("weekly") and cfg.get("mode") == "upgrade" and result["status"] == "success":
+                prune_generations(cfg)
+        except Exception:
+            result["status"] = "failed"
+            result["outcome_error"] = "weekly outcome recording or pruning failed"
+            result.setdefault("error", result["outcome_error"])
+            exit_code = 1
+            # A cleanup failure must not leave this generation marked success.
+            try:
+                record_outcome(cfg, result)
+            except Exception:
+                pass  # Report failure below; an unreadable outcome blocks pruning.
         if cfg.get("_reading_path_observations"):
             result["reading_path_observations"] = cfg["_reading_path_observations"]
         title, message = notification_text(cfg, result)

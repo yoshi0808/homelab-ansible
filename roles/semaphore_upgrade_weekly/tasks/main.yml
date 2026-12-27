@@ -1,0 +1,34 @@
+---
+- name: Require the complete two-host weekly entry on quory
+  ansible.builtin.assert:
+    that:
+      - inventory_hostname == 'quory'
+      - "'ansy' in hostvars"
+      - "'quory' in hostvars"
+      - ansible_limit | default('') | length == 0
+      - proceed_to_quory | default(false) | string | lower in ['true', 'false']
+      - allow_excluded_version | default('') is match('^([0-9]+[.][0-9]+[.][0-9]+)?$')
+      - not (rollback | default(false) | bool)
+    fail_msg: "Run the weekly entry on quory without --limit; rollback uses the manual entry."
+
+- name: Show weekly stages in check mode
+  ansible.builtin.debug:
+    msg: "Would discover a same-major release, validate ansy, then upgrade quory only with proceed_to_quory=true. No API, files, tokens or packages changed."
+  when: ansible_check_mode
+
+- name: Read the controller host name before any weekly operation
+  ansible.builtin.command:
+    argv: [hostname, --short]
+  register: semaphore_upgrade_weekly_controller_host
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Require the executing controller to be quory
+  ansible.builtin.assert:
+    that: semaphore_upgrade_weekly_controller_host.stdout | trim == 'quory'
+    fail_msg: "The weekly entry must execute on quory."
+  when: not ansible_check_mode
+
+- name: Discover the weekly candidate
+  ansible.builtin.include_tasks: discover.yml
+  when: not ansible_check_mode

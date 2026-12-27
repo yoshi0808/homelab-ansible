@@ -26,8 +26,10 @@
     group: root
     mode: "0600"
     content: >-
-      {{ semaphore_upgrade_rollback_source | dict2items | rejectattr('key', 'equalto', 'smoke') | items2dict | combine({
+      {{ semaphore_upgrade_rollback_source | dict2items | rejectattr('key', 'in', ['smoke', 'weekly', 'transaction']) | items2dict | combine({
         'mode': 'rollback',
+        'host': inventory_hostname,
+        'weekly_state_root': semaphore_upgrade_state_root,
         'origin_job_id': semaphore_upgrade_origin_job_id,
         'job_wait_timeout': semaphore_upgrade_job_wait_timeout | int,
         'pre_rollback_dir': semaphore_upgrade_backup_root + '/' + semaphore_upgrade_rollback_generation + '-pre-rollback',
