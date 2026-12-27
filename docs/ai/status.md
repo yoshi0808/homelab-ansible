@@ -27,6 +27,7 @@
 
 | 項目 | 内容 | 根拠 |
 |---|---|---|
+| **Semaphoreの自動版上げ(2段目から)** | 新版を毎週末に自動で当てる(ansyで試し、通ればquoryへ。動かなければ戻す)。1段目(試験用ジョブで確かめ、失敗したら自動で戻す仕組み)はansyで確かめ終えた。続きは、自動化とschedule、quory向けのsmokeテンプレート(surveyで `smoke_nonce` の宣言が要る)、版上げのPolicy文面。**あわせてEXEC-052と `docs/ai/context/system/semaphore.md` の「ansyのSemaphoreはcloneできない」を直す**(実際にはサービスユーザーの鍵でcloneできる) | `docs/ai/reviews/semaphore_upgrade_weekly_auto/`。Yoshinobu決定(2026-12-27) |
 | **Policy監査の実装側の案件** | 2026-09-26の監査で、実装がPolicyより危ない側・足りない側にずれていたもの。実装を直す案件2〜5(Proxmoxパッチの判定と停止 / 障害捕捉の書き込み / ubuntu系 / 小粒の束)。急がない | `docs/ai/reviews/playbook_catalog_policy_audit/2026-09-26_005_summary.md` |
 | **`docs/ai/roles/` 5本のプロンプト最適化(継続案件)** | Coordinator / Implementer / Reviewer / Tester / Auditorの各Role文書を、**実際に運用してみて出てきた歪みを持ち寄って協議しながら**直し続ける。対象は①**やること・やらないことの衝突**②**何を言われているのか読み取れない箇所**③**細かく指示するよりAIに任せた方が結果が良い箇所**の3クラス。一度に全部やる案件ではなく、気づいたものを溜めて定期的に議論する形を採る | Yoshinobu表明(2026-08-01)「ある程度最適化して随分良くなってきたが、まだ矛盾・不明瞭・非効率が残る」。**歪みの実例はCoordinatorが運用中に気づいた時点で書き溜める**(置き場は本行) |
 | **monnieのLoki `/ready` が503を返し続ける** | 2026-12-20のAlloy配備で判明。Lokiの取り込み・flushは正常で、warning以上のログも無い。理由は応答本文にあるが、AIの調査手段(`monnie-investigate`)はHTTPの本文を読めないため未確認。調べるには、Lokiの `/ready` の本文を読む手段を足す(EXEC-053)。Alloyの配備の事前確認は `/ready` を使わない形へ替えた | `docs/ai/reviews/alloy_loki_arrival_check/2026-12-20_001_plan.md` 追補 |
