@@ -1,0 +1,23 @@
+---
+# tester-gate: safe-readonly — localhostでnonceを表示し、smoke_fail指定時だけ失敗する。外部通信・通知・状態変更は行わない
+- name: Verify Semaphore can complete a local smoke job
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  tasks:
+    - name: Require a launch nonce
+      ansible.builtin.assert:
+        that:
+          - smoke_nonce is defined
+          - smoke_nonce is string
+          - smoke_nonce | length > 0
+
+    - name: Echo the launch nonce
+      ansible.builtin.debug:
+        msg: "{{ smoke_nonce }}"
+
+    - name: Fail the smoke job when requested
+      ansible.builtin.fail:
+        msg: "Intentional Semaphore upgrade smoke failure."
+      when: smoke_fail | default(false) | bool

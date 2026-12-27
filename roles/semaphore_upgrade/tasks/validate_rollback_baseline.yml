@@ -1,0 +1,18 @@
+---
+- name: Require a recorded non-empty query baseline for the rollback target
+  ansible.builtin.assert:
+    that:
+      - semaphore_upgrade_rollback_source.query_baseline_keys is defined
+      - semaphore_upgrade_rollback_source.query_baseline_keys is sequence
+      - semaphore_upgrade_rollback_source.query_baseline_keys is not string
+      - semaphore_upgrade_rollback_source.query_baseline_keys is not mapping
+      - semaphore_upgrade_rollback_source.query_baseline_keys | length > 0
+      - >-
+        semaphore_upgrade_rollback_source.query_baseline_keys | select('string') | list | length
+        == semaphore_upgrade_rollback_source.query_baseline_keys | length
+      - "'' not in semaphore_upgrade_rollback_source.query_baseline_keys"
+    fail_msg: >-
+      The rollback generation has no valid recorded consumer query baseline.
+      Refusing to infer it from the newer running version. Explicitly skipping
+      verification requires -e skip_reading_path_check=true.
+  when: not (semaphore_upgrade_skip_reading_path_check | bool)

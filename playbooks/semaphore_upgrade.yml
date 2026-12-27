@@ -10,6 +10,16 @@
 # Apply:               -l <ansy|quory>
 # Rollback:            -l <ansy|quory> -e rollback=true
 # Rollback diagnostic: --check -l <ansy|quory> -e rollback=true
+# Optional upgrade-only smoke: define semaphore_upgrade_smoke_template_id and
+# semaphore_upgrade_smoke_token_file (root-owned regular file, mode 0600).
+# The template must run semaphore_upgrade_smoke.yml with environment overrides
+# enabled. smoke_nonce is passed per launch; success must echo that nonce.
+# Total smoke deadline: semaphore_upgrade_smoke_timeout (1..600 seconds);
+# each API call: semaphore_upgrade_smoke_api_timeout (default 10 seconds).
+# Rollback verifies the saved generation's query_baseline_keys. A missing
+# baseline requires explicit skip_reading_path_check=true. Rollback success
+# covers restoration checks only; job execution on the restored version is
+# not verified. Smoke is never run after restore.
 #
 # tester-gate: check-mode-native — --checkで実データの診断と予定動作の表示を行い、backup・download・transaction書込み・package/service操作・detached起動・Slack送信は通常実行だけに限る
 - name: Upgrade Semaphore one host at a time

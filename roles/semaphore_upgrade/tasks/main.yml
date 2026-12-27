@@ -36,6 +36,12 @@
       semaphore_upgrade_job_wait_timeout must be an integer from 1 through 600
       seconds. Got {{ semaphore_upgrade_job_wait_timeout }}.
 
+- name: Configure optional upgrade smoke verification
+  ansible.builtin.include_tasks: configure_smoke.yml
+  when:
+    - semaphore_upgrade_smoke_template_id is defined
+    - not (semaphore_upgrade_rollback | bool)
+
 - name: Decide detached notification suppression in Ansible
   ansible.builtin.set_fact:
     semaphore_upgrade_notifications_suppressed: >-

@@ -1,0 +1,48 @@
+---
+- name: Validate optional smoke inputs
+  ansible.builtin.assert:
+    that:
+      - semaphore_upgrade_smoke_template_id | string is match('^[1-9][0-9]*$')
+      - semaphore_upgrade_smoke_token_file is defined
+      - semaphore_upgrade_smoke_token_file | default('') is match('^/')
+      - semaphore_upgrade_smoke_project_name | length > 0
+      - semaphore_upgrade_smoke_api_url is match('^https?://')
+      - semaphore_upgrade_smoke_timeout | string is match('^[0-9]+$')
+      - semaphore_upgrade_smoke_timeout | int > 0
+      - semaphore_upgrade_smoke_timeout | int <= 600
+      - semaphore_upgrade_smoke_api_timeout | string is match('^[0-9]+$')
+      - semaphore_upgrade_smoke_api_timeout | int > 0
+      - semaphore_upgrade_smoke_api_timeout | int <= 600
+    fail_msg: "Smoke requires a positive template id, absolute token file path, project/API URL, and timeouts from 1 through 600 seconds."
+
+- name: Inspect smoke token file metadata without reading its value
+  ansible.builtin.stat:
+    path: "{{ semaphore_upgrade_smoke_token_file }}"
+    follow: false
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  register: semaphore_upgrade_smoke_token_stat
+  no_log: true
+
+- name: Require a root-only smoke token file
+  ansible.builtin.assert:
+    that:
+      - semaphore_upgrade_smoke_token_stat.stat.isreg | default(false)
+      - semaphore_upgrade_smoke_token_stat.stat.uid | default(-1) == 0
+      - semaphore_upgrade_smoke_token_stat.stat.mode | default('') == '0600'
+    fail_msg: "Smoke token must be a root-owned regular file with mode 0600."
+  # The assertion exposes only metadata conditions and this fixed diagnostic;
+  # stat never reads the token value. Keep failures actionable.
+
+- name: Build optional detached smoke configuration with a token path only
+  ansible.builtin.set_fact:
+    semaphore_upgrade_smoke_config:
+      smoke:
+        template_id: "{{ semaphore_upgrade_smoke_template_id | int }}"
+        token_file: "{{ semaphore_upgrade_smoke_token_file }}"
+        api_url: "{{ semaphore_upgrade_smoke_api_url }}"
+        project_name: "{{ semaphore_upgrade_smoke_project_name }}"
+        timeout: "{{ semaphore_upgrade_smoke_timeout | int }}"
+        api_timeout: "{{ semaphore_upgrade_smoke_api_timeout | int }}"
+  no_log: true

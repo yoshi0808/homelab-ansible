@@ -170,7 +170,8 @@
         'notification_suppress_marker': semaphore_upgrade_notification_suppress_marker,
         'skip_notifications': semaphore_upgrade_notifications_suppressed | bool,
         'result_file': semaphore_upgrade_result_file
-      } | to_nice_json }}
+      } | combine((semaphore_upgrade_smoke_config | default({}))
+          if semaphore_upgrade_smoke_template_id is defined else {}) | to_nice_json }}
 
 - name: Read MainPID after preflight and backup
   ansible.builtin.command: systemctl show semaphore.service --property=MainPID --value  # noqa command-instead-of-module

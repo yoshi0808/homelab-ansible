@@ -25,3 +25,10 @@ semaphore_upgrade_job_wait_timeout: 120
 semaphore_upgrade_stability_seconds: 30
 semaphore_upgrade_release_base: https://github.com/semaphoreui/semaphore/releases/download
 semaphore_upgrade_unit: "semaphore-upgrade-{{ inventory_hostname }}"
+
+# Opt in by defining semaphore_upgrade_smoke_template_id. The token's value is
+# read only by detached; supply semaphore_upgrade_smoke_token_file (root:0600).
+semaphore_upgrade_smoke_api_url: "{{ semaphore_upgrade_http_url | regex_replace('/+$', '') }}/api"
+semaphore_upgrade_smoke_project_name: homelab-ansible
+semaphore_upgrade_smoke_timeout: 600
+semaphore_upgrade_smoke_api_timeout: 10

@@ -28,7 +28,8 @@
   ansible.builtin.set_fact:
     semaphore_upgrade_rollback_reading_path_available: >-
       {{ semaphore_upgrade_rollback_reading_path_files.results |
-         map(attribute='stat.exists') | select('equalto', true) | list | length == 2 }}
+         map(attribute='stat.exists') | select('equalto', true) | list | length == 2
+         and not (semaphore_upgrade_skip_reading_path_check | bool) }}
 
 - name: Fail closed when the rollback reading path is unavailable
   ansible.builtin.assert:
@@ -72,6 +73,9 @@
 
 - name: Select a rollback-ready transaction
   ansible.builtin.include_tasks: select_rollback_candidate.yml
+
+- name: Require the saved baseline of the rollback target
+  ansible.builtin.include_tasks: validate_rollback_baseline.yml
 
 - name: Read current Semaphore service owner for rollback verification
   ansible.builtin.command: systemctl show semaphore.service --property=User --value  # noqa command-instead-of-module

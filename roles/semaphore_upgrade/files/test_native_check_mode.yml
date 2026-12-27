@@ -24,7 +24,8 @@
     semaphore_upgrade_webhook_file: /tmp/semaphore-upgrade-native-check/webhook
     semaphore_upgrade_notification_suppress_marker: /tmp/semaphore-upgrade-native-check/suppress
     semaphore_upgrade_result_file: /tmp/semaphore-upgrade-native-check/result.json
-    semaphore_upgrade_skip_reading_path_check: "{{ not (semaphore_upgrade_fixture_reading_path_available | bool) }}"
+    semaphore_upgrade_skip_reading_path_check: >-
+      {{ skip_reading_path_check | default(not (semaphore_upgrade_fixture_reading_path_available | bool)) | bool }}
   pre_tasks:
     - name: Require this fixture to run only in Ansible check mode
       ansible.builtin.assert:
@@ -48,6 +49,7 @@
       loop:
         - "{{ semaphore_upgrade_test_root }}/bin"
         - "{{ semaphore_upgrade_backup_root }}/fixture"
+        - "{{ semaphore_upgrade_backup_root }}/legacy-without-baseline"
       check_mode: false
 
     - name: Install native check-mode command fixtures
@@ -119,6 +121,7 @@
           {{ {
             'current_version': '2.19.7',
             'current_edition': 'community',
+            'query_baseline_keys': ['id', 'name'],
             'service_owner': 'semaphore'
           } | to_json }}
       check_mode: false
@@ -130,10 +133,53 @@
         content: rollback-ready
       check_mode: false
 
+    # Select explicitly with -e rollback=true -e rollback_to=2.19.12.
+    # This models the December 5 generation without query_baseline_keys.
+    - name: Create legacy rollback transaction without a recorded query baseline
+      ansible.builtin.copy:
+        dest: "{{ semaphore_upgrade_backup_root }}/legacy-without-baseline/transaction.json"
+        mode: "0600"
+        content: >-
+          {{ {
+            'current_version': '2.19.12',
+            'current_edition': 'community',
+            'service_owner': 'semaphore'
+          } | to_json }}
+      check_mode: false
+
+    - name: Mark the legacy generation as rollback-ready
+      ansible.builtin.copy:
+        dest: "{{ semaphore_upgrade_backup_root }}/legacy-without-baseline/semaphore-final.db"
+        mode: "0600"
+        content: legacy-rollback-ready
+      check_mode: false
+
+    - name: Keep the regular generation newest for existing fixture invocations
+      ansible.builtin.file:
+        path: "{{ semaphore_upgrade_backup_root }}/{{ item.generation }}/transaction.json"
+        modification_time: "{{ item.mtime }}"
+        modification_time_format: "%Y%m%d%H%M.%S"
+      loop:
+        - { generation: fixture, mtime: '202612270100.00' }
+        - { generation: legacy-without-baseline, mtime: '202612050856.00' }
+      check_mode: false
+
   roles:
     - semaphore_upgrade
 
   post_tasks:
+    - name: Require explicit skip to permit the legacy generation with reading-path files present
+      ansible.builtin.assert:
+        that:
+          - semaphore_upgrade_rollback_source.query_baseline_keys is not defined
+          - semaphore_upgrade_rollback_reading_path_files.results | map(attribute='stat.exists') | select('equalto', true) | list | length == 2
+          - semaphore_upgrade_skip_reading_path_check | bool
+          - not (semaphore_upgrade_rollback_reading_path_available | bool)
+          - semaphore_upgrade_rollback_query_baseline_keys == []
+      when:
+        - semaphore_upgrade_rollback | bool
+        - semaphore_upgrade_rollback_to == '2.19.12'
+
     - name: Inspect paths forbidden in native check mode
       ansible.builtin.stat:
         path: "{{ item }}"
@@ -159,4 +205,6 @@
     - name: Require native check mode not to create a backup generation
       ansible.builtin.assert:
         that:
-          - semaphore_upgrade_check_backup_generations.files | map(attribute='path') | map('basename') | list == ['fixture']
+          - >-
+            semaphore_upgrade_check_backup_generations.files | map(attribute='path') | map('basename') | sort
+            == ['fixture', 'legacy-without-baseline']

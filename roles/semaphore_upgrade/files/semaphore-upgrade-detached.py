@@ -3,18 +3,21 @@
 
 import hashlib
 from datetime import datetime, timedelta, timezone
-from contextlib import closing
+from contextlib import closing, contextmanager
 import json
 import os
 import pathlib
 import pwd
+import secrets
 import signal
+import stat
 import shutil
 import sqlite3
 import subprocess
 import sys
 import time
 import urllib.request
+import urllib.parse
 
 DEFAULT_WEBHOOK_FILE = "/run/semaphore-upgrade-webhook"
 DEFAULT_SUPPRESS_MARKER = "/run/semaphore-upgrade-notifications-suppressed"
@@ -23,6 +26,10 @@ DPKG_BOOKKEEPING_NOTE = (
     "バイナリを直接復元したため、dpkg -V の不一致は想定内です。"
     "次回の版上げでパッケージを再インストールすると解消します。"
 )
+ROLLBACK_VERIFICATION = {
+    "scope": "version_sha256_db_counts_journal_http_and_optional_consumer_query",
+    "job_execution": "not_verified",
+}
 
 
 class BoundaryTimeout(RuntimeError):
@@ -216,6 +223,7 @@ def journal_markers_ok(service, target_version, since):
 
 
 def consumer_query_ok(command, user, service_owner, expected_keys):
+    require_query_baseline(expected_keys)
     if pwd.getpwnam(user).pw_uid == 0 or user == service_owner:
         raise RuntimeError("query identity is privileged or owns Semaphore service")
     result = run([command, "template-list", "1"], user=user, check=False)
@@ -225,8 +233,160 @@ def consumer_query_ok(command, user, service_owner, expected_keys):
     observed = json.loads(lines[0])
     if not isinstance(observed, dict):
         raise RuntimeError("consumer-identity Semaphore query is not an object")
-    if sorted(observed) != sorted(expected_keys):
-        raise RuntimeError("consumer-identity Semaphore query shape changed")
+    missing = sorted(set(expected_keys) - observed.keys())
+    if missing:
+        raise RuntimeError("consumer-identity Semaphore query missing keys: " + ", ".join(missing))
+    return {"expected_keys": sorted(expected_keys), "observed_keys": sorted(observed),
+            "additional_keys": sorted(observed.keys() - set(expected_keys))}
+
+
+def require_query_baseline(keys):
+    if (not isinstance(keys, list) or not keys
+            or any(not isinstance(key, str) or not key for key in keys)):
+        raise RuntimeError("saved consumer query baseline is missing or invalid; explicit skip_reading_path_check is required")
+
+
+class SmokeFailure(RuntimeError):
+    """Only fixed diagnostics may cross the credential/API response boundary."""
+
+
+class NoSmokeRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+@contextmanager
+def smoke_deadline(seconds):
+    # A socket timeout alone does not bound DNS or a response trickling bytes.
+    # Detached runs on Linux's main thread. SIGALRM bounds the complete call.
+    def expired(_signum, _frame):
+        raise SmokeFailure("smoke deadline exceeded")
+
+    previous_handler = signal.signal(signal.SIGALRM, expired)
+    previous_timer = signal.setitimer(signal.ITIMER_REAL, seconds)
+    started = time.monotonic()
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous_handler)
+        if previous_timer[0]:
+            signal.setitimer(signal.ITIMER_REAL,
+                             max(0.000001, previous_timer[0] - (time.monotonic() - started)),
+                             previous_timer[1])
+
+
+def smoke_token(path):
+    # Never slurp credentials in Ansible, include them in argv, or expose raw
+    # exceptions. O_NOFOLLOW also rejects a symlink in place of the token.
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "r", encoding="utf-8") as stream:
+        metadata = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != 0
+                or stat.S_IMODE(metadata.st_mode) != 0o600):
+            raise SmokeFailure("smoke token must be a root-owned regular file with mode 0600")
+        token = stream.read(16385).strip()
+        if not token or len(token) > 16384 or any(char.isspace() for char in token):
+            raise SmokeFailure("smoke token file is invalid")
+        return token
+
+
+def smoke_api(smoke, token, method, path, deadline, payload=None):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise SmokeFailure("smoke deadline exceeded")
+    timeout = min(smoke["api_timeout"], remaining)
+    try:
+        with smoke_deadline(timeout):
+            request = urllib.request.Request(
+                smoke["api_url"].rstrip("/") + path,
+                data=None if payload is None else json.dumps(payload).encode(),
+                headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+                method=method,
+            )
+            # Ignore controller proxy settings; never redirect the Bearer token.
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoSmokeRedirect())
+            with opener.open(request, timeout=timeout) as response:
+                if response.status not in ((200, 201) if method == "POST" else (200,)):
+                    raise SmokeFailure("smoke API returned an unsuccessful status")
+                raw = response.read(8 * 1024 * 1024 + 1)
+                if len(raw) > 8 * 1024 * 1024:
+                    raise SmokeFailure("smoke API response is too large")
+                return json.loads(raw)
+    except SmokeFailure:
+        raise
+    except Exception:
+        raise SmokeFailure("smoke API request failed or response is invalid") from None
+
+
+def positive_id(value):
+    return type(value) is int and value > 0
+
+
+def run_smoke(cfg, result):
+    if "smoke" not in cfg:
+        return
+    result["smoke"] = {"status": "failed"}
+    try:
+        smoke = cfg["smoke"]
+        if (type(smoke["timeout"]) is not int or not 0 < smoke["timeout"] <= 600
+                or type(smoke["api_timeout"]) is not int or not 0 < smoke["api_timeout"] <= 600
+                or not positive_id(smoke["template_id"])):
+            raise SmokeFailure("smoke configuration is invalid")
+        url = urllib.parse.urlsplit(smoke["api_url"])
+        if (url.scheme not in ("http", "https") or not url.hostname
+                or url.username or url.password or url.query or url.fragment):
+            raise SmokeFailure("smoke API URL is invalid")
+        deadline = time.monotonic() + smoke["timeout"]
+        with smoke_deadline(smoke["timeout"]):
+            token = smoke_token(smoke["token_file"])
+            nonce = secrets.token_hex(32)
+            projects = smoke_api(smoke, token, "GET", "/projects", deadline)
+            if not isinstance(projects, list) or any(not isinstance(p, dict) for p in projects):
+                raise SmokeFailure("smoke project response is invalid")
+            matches = [p for p in projects if p.get("name") == smoke["project_name"]]
+            if len(matches) != 1 or not positive_id(matches[0].get("id")):
+                raise SmokeFailure("smoke project could not be uniquely resolved")
+            prefix = f"/project/{matches[0]['id']}/tasks"
+            task = smoke_api(smoke, token, "POST", prefix, deadline, {
+                "template_id": smoke["template_id"],
+                "environment": json.dumps({"smoke_nonce": nonce}),
+            })
+            if (not isinstance(task, dict) or not positive_id(task.get("id"))
+                    or type(task.get("template_id")) is not int
+                    or task["template_id"] != smoke["template_id"]):
+                raise SmokeFailure("smoke launch response is invalid")
+            task_id = task["id"]
+            result["smoke"]["task_id"] = task_id
+            while True:
+                task = smoke_api(smoke, token, "GET", f"{prefix}/{task_id}", deadline)
+                if (not isinstance(task, dict) or type(task.get("id")) is not int
+                        or task["id"] != task_id or type(task.get("template_id")) is not int
+                        or task["template_id"] != smoke["template_id"]):
+                    raise SmokeFailure("smoke task response is invalid")
+                status = task.get("status")
+                if status == "success":
+                    break
+                if status in ("error", "stopped"):
+                    raise SmokeFailure("smoke task ended unsuccessfully")
+                if status not in ("waiting", "starting", "running"):
+                    raise SmokeFailure("smoke task status is unknown")
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise SmokeFailure("smoke deadline exceeded")
+                time.sleep(min(1, remaining))
+            output = smoke_api(smoke, token, "GET", f"{prefix}/{task_id}/output", deadline)
+            if (not isinstance(output, list) or not output
+                    or any(not isinstance(row, dict) or not isinstance(row.get("output"), str) for row in output)):
+                raise SmokeFailure("smoke output response is invalid")
+            if not any(nonce in row["output"] for row in output):
+                raise SmokeFailure("smoke output lacks the launch nonce")
+            if time.monotonic() >= deadline:
+                raise SmokeFailure("smoke deadline exceeded")
+            result["smoke"]["status"] = "success"
+    except SmokeFailure:
+        raise
+    except Exception:
+        raise SmokeFailure("smoke configuration or token file is invalid") from None
 
 
 def stop(service):
@@ -263,15 +423,18 @@ def start_and_verify(cfg, expected_version, expected_hash, expected_counts):
     if not journal_markers_ok(cfg["service"], expected_version, started):
         raise RuntimeError("journal lacks target version or 'Server is running'")
     if not cfg.get("skip_reading_path_check", False):
-        consumer_query_ok(
+        observed = consumer_query_ok(
             cfg["query_command"],
             cfg["query_user"],
             cfg["service_owner"],
             cfg["query_baseline_keys"],
         )
+        cfg.setdefault("_reading_path_observations", []).append({"version": expected_version, **observed})
 
 
 def restore(cfg):
+    if not cfg.get("skip_reading_path_check", False):
+        require_query_baseline(cfg.get("query_baseline_keys"))
     # Binary restore intentionally bypasses dpkg so recovery does not depend on
     # package-manager state. Report the temporary bookkeeping mismatch to the
     # operator; the next upgrade's forced reinstall reconciles it.
@@ -377,13 +540,17 @@ def main():
                 cfg["target_binary_sha256"],
                 cfg["baseline"],
             )
+            run_smoke(cfg, result)
             result = {
+                **({"smoke": result["smoke"]} if "smoke" in result else {}),
                 "status": "success",
                 "mode": "upgrade",
                 "version": cfg["target_version"],
                 "reading_path_check": "skipped" if cfg.get("skip_reading_path_check", False) else "passed",
             }
         elif cfg["mode"] == "rollback":
+            if not cfg.get("skip_reading_path_check", False):
+                require_query_baseline(cfg.get("query_baseline_keys"))
             current = pathlib.Path(cfg["pre_rollback_dir"])
             rollback_recovery = {
                 "version": version(cfg["binary"]),
@@ -408,6 +575,7 @@ def main():
                 "mode": "rollback",
                 "version": cfg["current_version"],
                 "dpkg_bookkeeping": DPKG_BOOKKEEPING_NOTE,
+                "rollback_verification": ROLLBACK_VERIFICATION,
                 "reading_path_check": "skipped" if cfg.get("skip_reading_path_check", False) else "passed",
             }
         else:
@@ -430,6 +598,7 @@ def main():
             try:
                 restore(cfg)
                 result["rollback"] = "success"
+                result["rollback_verification"] = ROLLBACK_VERIFICATION
                 result["dpkg_bookkeeping"] = DPKG_BOOKKEEPING_NOTE
             except Exception as rollback_error:
                 result["rollback"] = "failed"
@@ -440,8 +609,12 @@ def main():
                 current = pathlib.Path(cfg["pre_rollback_dir"])
                 shutil.copy2(current / "semaphore.bin", cfg["binary"])
                 restore_database(cfg, current / "semaphore.db")
+                recovery_cfg = dict(
+                    cfg, query_baseline_keys=cfg.get("pre_rollback_query_baseline_keys"),
+                    _reading_path_observations=cfg.setdefault("_reading_path_observations", []),
+                )
                 start_and_verify(
-                    cfg,
+                    recovery_cfg,
                     rollback_recovery["version"],
                     rollback_recovery["sha256"],
                     rollback_recovery["counts"],
@@ -451,6 +624,8 @@ def main():
                 result["pre_rollback_recovery"] = "failed"
                 result["recovery_error"] = str(recovery_error)[:500]
     finally:
+        if cfg.get("_reading_path_observations"):
+            result["reading_path_observations"] = cfg["_reading_path_observations"]
         title, message = notification_text(cfg, result)
         marker = pathlib.Path(cfg.get("notification_suppress_marker", DEFAULT_SUPPRESS_MARKER))
         suppressed = bool(cfg.get("skip_notifications", False)) or marker.exists()

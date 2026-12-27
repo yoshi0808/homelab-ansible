@@ -26,7 +26,7 @@
     group: root
     mode: "0600"
     content: >-
-      {{ semaphore_upgrade_rollback_source | combine({
+      {{ semaphore_upgrade_rollback_source | dict2items | rejectattr('key', 'equalto', 'smoke') | items2dict | combine({
         'mode': 'rollback',
         'origin_job_id': semaphore_upgrade_origin_job_id,
         'job_wait_timeout': semaphore_upgrade_job_wait_timeout | int,
@@ -37,7 +37,8 @@
         'skip_reading_path_check': not (semaphore_upgrade_rollback_reading_path_available | bool),
         'query_user': (semaphore_upgrade_rollback_query_user_raw.stdout | trim)
           if semaphore_upgrade_rollback_reading_path_available else '',
-        'query_baseline_keys': semaphore_upgrade_rollback_query_baseline_keys | default([]),
+        'query_baseline_keys': semaphore_upgrade_rollback_source.query_baseline_keys | default([]),
+        'pre_rollback_query_baseline_keys': semaphore_upgrade_rollback_query_baseline_keys | default([]),
         'service_owner': (semaphore_upgrade_rollback_service_owner.stdout | trim)
           if semaphore_upgrade_rollback_reading_path_available else semaphore_upgrade_rollback_source.service_owner,
         'result_file': semaphore_upgrade_result_file
