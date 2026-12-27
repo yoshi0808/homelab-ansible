@@ -63,7 +63,7 @@ ADR-019。wrapper `bin/semaphore-initramfs-reboot`(operator-runtime)がテンプ
 
 ## OperatorがSemaphoreの週次版上げと手動ロールバックを起動するトークン(2026-12-27)
 
-ADR-021。operator-runtimeの専用wrapperが、テンプレート `UN-SAFE: Semaphore upgrade weekly` と `UN-SAFE: Semaphore rollback` だけを、決まった値で起動する。トークンは専用ユーザーの `task_runner` のもので、ほかの3つ(Ubuntu月次apply / initramfs / SAFE・SEMI-SAFE)のトークンとも、guestトークンとも別に発行・失効する。roleがテンプレート単位に絞れないこと、ほかの用途へ流用しないことは上の節と同じ。
+ADR-021。operator-runtimeの専用wrapperが、テンプレート `UN-SAFE: Semaphore upgrade weekly` と `UN-SAFE: Semaphore rollback (rollback)` だけを、決まった値で起動する。トークンは専用ユーザーの `task_runner` のもので、ほかの3つ(Ubuntu月次apply / initramfs / SAFE・SEMI-SAFE)のトークンとも、guestトークンとも別に発行・失効する。roleがテンプレート単位に絞れないこと、ほかの用途へ流用しないことは上の節と同じ。
 
 週次版上げが毎回作って消す試験用のトークン(専用ユーザー `semaphore-upgrade-smoke`、TTL 1h)は、これとは別物である。
 

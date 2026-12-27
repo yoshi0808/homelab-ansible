@@ -7,7 +7,7 @@
 | wrapper(名前は案) | テンプレート | playbook |
 |---|---|---|
 | `bin/semaphore-upgrade-weekly` | `UN-SAFE: Semaphore upgrade weekly` | `playbooks/semaphore_upgrade_weekly.yml` |
-| `bin/semaphore-upgrade-rollback` | `UN-SAFE: Semaphore rollback` | `playbooks/semaphore_upgrade.yml` |
+| `bin/semaphore-upgrade-rollback` | `UN-SAFE: Semaphore rollback (rollback)` | `playbooks/semaphore_upgrade.yml` |
 
 - テンプレートは名前で1件に解決し、playbookが上の表と一致することを確かめる。idを固定値で持たない
 - `POST /project/<id>/tasks` に送るのは `template_id` と `environment` だけ。応答の `template_id` が違えば止めて非0で終わる
@@ -36,7 +36,7 @@
 ## 3. 起動しない条件
 
 - 値が2節の形に合わない
-- `UN-SAFE: Semaphore upgrade weekly`、`UN-SAFE: Semaphore rollback`、`UN-SAFE: Semaphore upgrade` のいずれかのジョブが、待ち・実行中にある
+- `UN-SAFE: Semaphore upgrade weekly`、`UN-SAFE: Semaphore rollback (rollback)`、`UN-SAFE: Semaphore upgrade (apply)` のいずれかのジョブが、待ち・実行中にある
   - 入口は回ごとの入力ファイル(`/run/semaphore-upgrade-weekly.json`)を1つしか持たず、同時に走った回の入力を上書きして消す。この確認を省かない
 - テンプレートが名前で1件に決まらない、またはplaybookが違う
 - quory以外のホストで呼ばれた(hostnameで確かめる)
