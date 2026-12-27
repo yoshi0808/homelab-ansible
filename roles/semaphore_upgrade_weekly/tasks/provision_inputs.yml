@@ -1,0 +1,19 @@
+---
+- name: Prepare verification resources before baseline and backup
+  ansible.builtin.copy:
+    dest: "{{ semaphore_upgrade_weekly_run_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+    content: >-
+      {{ {'host': inventory_hostname, 'api_url': semaphore_upgrade_weekly_api_url,
+          'admin_token_file': semaphore_upgrade_weekly_admin_token_file,
+          'project_name': semaphore_upgrade_weekly_project_name,
+          'inventory_name': semaphore_upgrade_weekly_inventory_name,
+          'environment_name': semaphore_upgrade_weekly_environment_name,
+          'repository_name': semaphore_upgrade_weekly_repository_name,
+          'binary': semaphore_upgrade_weekly_binary, 'config': semaphore_upgrade_weekly_config_path,
+          'token_file': semaphore_upgrade_weekly_token_file,
+          'smoke_timeout': semaphore_upgrade_weekly_upgrade_defaults.semaphore_upgrade_smoke_timeout | int,
+          'smoke_api_timeout': semaphore_upgrade_weekly_upgrade_defaults.semaphore_upgrade_smoke_api_timeout | int,
+          'transaction': semaphore_upgrade_weekly_transaction | default('')} | to_nice_json }}

@@ -158,7 +158,7 @@ class FakeSemaphore:
         self.repositories = [{'id': 5, 'name': 'homelab-ansible', 'git_url': 'git@github.com:fixture/homelab-ansible.git', 'ssh_key_id': 8},
                              {'id': 6, 'name': 'semaphore-upgrade-smoke-https', 'git_url': 'https://github.com/fixture/homelab-ansible.git', 'git_branch': 'main', 'ssh_key_id': 4}]
         playbook = 'playbooks/semaphore_upgrade_smoke.yml' if name == 'ansy' else 'playbooks/semaphore_upgrade_quory_check.yml'
-        self.templates = [{'id': 9, 'name': 'SAFE: Semaphore upgrade smoke', 'playbook': playbook, 'app': 'ansible',
+        self.templates = [{'id': 9, 'name': 'SAFE: Semaphore upgrade smoke' if name == 'ansy' else 'SAFE: Semaphore upgrade quory check', 'playbook': playbook, 'app': 'ansible',
                            'description': 'semaphore-upgrade-weekly:ansy-smoke' if name == 'ansy' else 'semaphore-templates:playbook=' + playbook + ' variant=',
                            'repository_id': 6 if name == 'ansy' else 5, 'inventory_id': 2, 'environment_id': 3,
                            'arguments': '[]', 'survey_vars': [{'name': 'smoke_nonce'}]}]

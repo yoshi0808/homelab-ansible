@@ -1,0 +1,23 @@
+---
+- name: Provision and verify quory without upgrading
+  block:
+    - name: Install preparation helpers on quory only
+      ansible.builtin.import_tasks: deploy.yml
+
+    - name: Write preparation inputs without any ledger access
+      ansible.builtin.include_tasks: provision_inputs.yml
+
+    - name: Provision, run one nonce check and always revoke its token
+      ansible.builtin.command:
+        argv: ["{{ semaphore_upgrade_weekly_script }}", prepare-only, "{{ semaphore_upgrade_weekly_run_file }}"]
+      register: semaphore_upgrade_weekly_preparation
+      changed_when: true
+
+    - name: Show one-line preparation summary
+      ansible.builtin.debug:
+        msg: "{{ (semaphore_upgrade_weekly_preparation.stdout | from_json).summary }}"
+  always:
+    - name: Remove preparation inputs
+      ansible.builtin.file:
+        path: "{{ semaphore_upgrade_weekly_run_file }}"
+        state: absent

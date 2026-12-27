@@ -126,7 +126,10 @@ def notification_text(cfg, result):
             "install前のバイナリへ復元しました。"
             if result.get("binary_restored") else "バイナリ変更は行っていません。"
         )
-    if result.get("rollback") or (rollback and status == "success"):
+    restored_manual = rollback and (status == "success" or (result.get("exclusion_error") and result.get("version") == cfg.get("current_version")))
+    if restored_manual:
+        lines.append(f"復元は成功し、旧版 {field(cfg.get('current_version', '不明'))} で動いています。")
+    if result.get("rollback") or restored_manual:
         lines.append(f"ロールバック: {field(result.get('rollback', 'success'))} / 復帰先: {field(cfg.get('current_version', '不明'))} ({field(cfg.get('current_edition', '不明'))})")
     if cfg.get("ledger_restored_at"):
         lines.append(
@@ -137,7 +140,7 @@ def notification_text(cfg, result):
             "復活した走行中行は次回版上げの preflight を止める場合があります。"
             "Semaphore UI で該当行を stopped にしてから再実行してください。"
         )
-    for key, label in (("error", "理由"), ("rollback_error", "復元エラー"), ("recovery_error", "安全網エラー")):
+    for key, label in (("exclusion_error", "除外記録エラー"), ("error", "理由"), ("rollback_error", "復元エラー"), ("recovery_error", "安全網エラー")):
         if key in result:
             lines.append(f"{label}: {field(result[key])}")
     if "dpkg_bookkeeping" in result:

@@ -6,6 +6,8 @@
       - "'ansy' in hostvars"
       - "'quory' in hostvars"
       - ansible_limit | default('') | length == 0
+      - quory_prepare_only | default(false) | string | lower in ['true', 'false']
+      - not ((quory_prepare_only | default(false) | bool) and (proceed_to_quory | default(false) | bool))
       - proceed_to_quory | default(false) | string | lower in ['true', 'false']
       - allow_excluded_version | default('') is match('^([0-9]+[.][0-9]+[.][0-9]+)?$')
       - not (rollback | default(false) | bool)
@@ -13,7 +15,9 @@
 
 - name: Show weekly stages in check mode
   ansible.builtin.debug:
-    msg: "Would discover a same-major release, validate ansy, then upgrade quory only with proceed_to_quory=true. No API, files, tokens or packages changed."
+    msg: >-
+      {{ 'Would provision quory, run one nonce check and revoke/remove its token; no discovery, upgrade, ledger or Slack.'
+         if quory_prepare_only | default(false) | bool else 'Would discover and validate ansy; proceed_to_quory enables quory. Check mode makes no changes.' }}
   when: ansible_check_mode
 
 - name: Read the controller host name before any weekly operation
@@ -29,6 +33,14 @@
     fail_msg: "The weekly entry must execute on quory."
   when: not ansible_check_mode
 
+- name: Prepare quory and test its registered connection only
+  ansible.builtin.include_tasks: prepare_only.yml
+  when:
+    - not ansible_check_mode
+    - quory_prepare_only | default(false) | bool
+
 - name: Discover the weekly candidate
   ansible.builtin.include_tasks: discover.yml
-  when: not ansible_check_mode
+  when:
+    - not ansible_check_mode
+    - not (quory_prepare_only | default(false) | bool)

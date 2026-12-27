@@ -384,6 +384,7 @@ semaphore_templates_catalog:
     class: UN-SAFE
     title: "Semaphore upgrade weekly"
     survey_vars:
+      - { name: quory_prepare_only, title: quory_prepare_only, default_value: "false", description: "quoryの準備と確認ジョブ1回だけ" }
       - { name: proceed_to_quory, title: proceed_to_quory, default_value: "false", description: "ansy合格後にquoryへ進む" }
       - { name: allow_excluded_version, title: allow_excluded_version, description: "この回だけ除外を外す版 X.Y.Z" }
 

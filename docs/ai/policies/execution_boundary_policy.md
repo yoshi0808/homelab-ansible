@@ -132,9 +132,9 @@
 **quory側の本番実行は、テンプレートのclassで扱いが分かれる**(ADR-020)。
 
 - **SAFE / SEMI-SAFE**: quoryのOperatorが承認なしで起動・再実行・停止し、事後にチャットで報告する。再実行は同じテンプレート・同じ変数での新しいタスクとして行い、承認なしの再実行は失敗1件につき1回までとする。
-- **UN-SAFE**: Operatorが起動してよいのは、ADRで1つずつ足したもの(ADR-018のUbuntu月次apply、ADR-019のinitramfsの作り直しと再起動)だけである。Operatorの確認画面でのYoshinobuの承認を根拠に、専用のwrapperで1台ずつ起動する。停止も確認画面を通す。
+- **UN-SAFE**: Operatorが起動してよいのは、ADRで1つずつ足したもの(ADR-018のUbuntu月次apply、ADR-019のinitramfsの作り直しと再起動、ADR-021のSemaphoreの週次版上げと手動ロールバック)だけである。Operatorの確認画面でのYoshinobuの承認を根拠に、専用のwrapperで起動する(ADR-018 / 019は1台ずつ)。ADR-018 / 019のjobの停止も確認画面を通す。ADR-021のjobは停止しない。
 - **カタログの反映**: `Semaphore templates setup`(reconcile)もSAFE / SEMI-SAFEと同じく、Operatorが承認なしで流す。承認はカタログのcommit / pushと、分類を決めるとき(EXEC-062)に済んでいる。
-- **Operatorが扱わないもの**: Semaphoreのupgrade / rollback、Proxmoxのpatch apply / evacuate / restore、Recovery系のmanual layer、Prometheusのupdate / rollback、SANDBOX、scheduleの変更(Operatorが自分の判断でscheduleを書き換えること。承認済みのカタログを反映することは含まない)。これらと、ADRで足していないUN-SAFEは、YoshinobuがSemaphoreで押す。
+- **Operatorが扱わないもの**: Semaphoreのupgrade / rollback(ADR-021で足した週次版上げと手動ロールバックを除く)、Proxmoxのpatch apply / evacuate / restore、Recovery系のmanual layer、Prometheusのupdate / rollback、SANDBOX、scheduleの変更(Operatorが自分の判断でscheduleを書き換えること。承認済みのカタログを反映することは含まない)。これらと、ADRで足していないUN-SAFEは、YoshinobuがSemaphoreで押す。
 - **Operatorはansibleを直接実行しない。** 起動はSemaphoreのテンプレート経由だけで行う。
 
 <!-- EXEC-061 -->
@@ -164,6 +164,7 @@
 
 | 版 | 日付 | 内容 |
 |---|---|---|
+| v1.15 | 2026-12-27 | EXEC-060のUN-SAFEの例外へ、Semaphoreの週次版上げ(`Semaphore upgrade weekly`)と手動ロールバック(`Semaphore rollback`)を足した(Yoshinobu決定、ADR-021)。Operatorが確認画面での承認のあとで専用wrapperから起動する。jobを停止しないことは、Coordinatorの案をYoshinobuが文面の承認で決めた。「Operatorが扱わないもの」のSemaphoreのupgrade / rollbackから、この2つを除いた。任意の版を指定する手動の版上げは引き続き扱わない。EXEC番号の新設・退番はない。 |
 | v1.14 | 2026-12-22 | ADR-020に合わせて改めた(Yoshinobu決定)。EXEC-060で、quory側の本番実行の扱いをテンプレートのclassで分けた。SAFE / SEMI-SAFEはOperatorが承認なしで起動・再実行・停止して事後に報告する。UN-SAFEはADR-018 / 019で足したものだけを、確認画面の承認のあとで起動する。`Semaphore templates setup`(reconcile)もOperatorが承認なしで流すとした。Operatorが扱わないものを列挙し、そのうちscheduleの変更は、Operatorが自分の判断でscheduleを書き換えることを指すとした。ansibleの直接実行を禁じた。EXEC-030の「到達手段が無いホスト」行の「Yoshinobu起動」を、EXEC-060への参照に改めた。EXEC-062を新設し、classはYoshinobuが決め、AIは案を出して待つと定めた。EXEC番号の退番はない。 |
 | v1.13 | 2026-12-20 | EXEC-053を新設した(Yoshinobu決定)。Yoshinobuは判断と承認を担い、本番の管理上必要な作業はquoryのOperatorへ依頼する。Operatorに手段が無ければ手段を足す開発案件とし、Yoshinobuの手作業はトラブル対応に限る。あわせてEXEC-052の`sandbox`行の「Coordinator経由でYoshinobuへ回す」を、Operatorにも手段が無いため「手段を足す開発案件とする」へ改めた。 |
 | v1.12 | 2026-12-13 | EXEC-060の例外へ、initramfsの作り直しと再起動(ADR-019)を足した(Yoshinobu決定)。Ubuntu月次applyと同じく、Operatorが確認画面での承認のあとで専用wrapperから1台ずつ起動する。ほかの本番実行の根拠は変えていない。EXEC番号の新設・退番はない。 |

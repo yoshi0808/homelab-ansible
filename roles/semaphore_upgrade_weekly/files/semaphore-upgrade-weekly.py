@@ -186,8 +186,9 @@ def notification_check(cfg, token, project):
     if cfg['host'] != 'ansy':
         return
     require(json.loads(Path(cfg['config']).read_text()).get('slack_alert') is False, 'ansy slack_alert must be false')
-    project = api(cfg, token, 'GET', f"/project/{project['id']}")
-    require(isinstance(project, dict), 'ansy project response must be an object')
+    project_id = project['id']
+    project = api(cfg, token, 'GET', f"/project/{project_id}")
+    require(isinstance(project, dict) and d.positive_id(project.get('id')) and project['id'] == project_id, 'ansy project response must be an object')
     # Semaphore v2.20.23 db/Project.go uses json:"alert,omitempty": omitted means false.
     alert = project.get('alert', False)
     require(type(alert) in (int, bool) and alert == 0, 'ansy project notifications must be disabled')
@@ -248,7 +249,7 @@ def provision(cfg):
         require(key.get('type') == 'ssh', 'quory check inventory must use a registered SSH key')
         templates = api(cfg, token, 'GET', prefix + '/templates')
         template = unique(templates, 'playbook', playbook)
-        expected = {'playbook': playbook, 'app': 'ansible',
+        expected = {'name': 'SAFE: Semaphore upgrade quory check', 'playbook': playbook, 'app': 'ansible',
                     'description': 'semaphore-templates:playbook=' + playbook + ' variant=',
                     'inventory_id': inventory['id'], 'repository_id': original['id']}
     require(all(template.get(k) == v for k, v in expected.items()), 'test template identity or dependencies differ')
@@ -314,18 +315,39 @@ def cleanup(cfg):
     return {'status': 'cleaned'}
 
 
+
+def prepare_only(cfg):
+    """Exercise quory provisioning and exactly one job; never touch ledgers."""
+    require(cfg.get('host') == 'quory', 'prepare-only requires quory')
+    require(not Path(cfg['token_file']).exists(), 'previous smoke token file still exists')
+    cfg['transaction'] = secrets.token_hex(16)
+    try:
+        resources = provision(cfg)
+        result = {}
+        d.run_smoke({'smoke': {
+            'template_id': resources['template_id'], 'project_name': cfg['project_name'],
+            'api_url': cfg['api_url'], 'token_file': cfg['token_file'],
+            'timeout': cfg['smoke_timeout'], 'api_timeout': cfg['smoke_api_timeout'],
+        }}, result)
+        return {'status': 'success', 'summary': 'quory preparation and one nonce check passed', **result}
+    finally:
+        cleanup(cfg)
+
 def main():
     try:
         command, config_path = sys.argv[1:]
         cfg = json.loads(Path(config_path).read_text())
         action = {'collect': collect, 'discover': discover, 'provision': provision,
-                  'cleanup': cleanup, 'verify-result': verify_result}[command]
+                  'cleanup': cleanup, 'verify-result': verify_result, 'prepare-only': prepare_only}[command]
         result = action(cfg)
         print(json.dumps(result, sort_keys=True))
         return 0
     except Exception:
         # Deliberately suppress raw subprocess and HTTP errors and their chains.
-        print('weekly operation failed; prerequisite or response could not be verified', file=sys.stderr)
+        if len(sys.argv) > 1 and sys.argv[1] == 'prepare-only':
+            print(json.dumps({'status': 'failed', 'summary': 'quory preparation failed; token cleanup attempted'}))
+        else:
+            print('weekly operation failed; prerequisite or response could not be verified', file=sys.stderr)
         return 1
 
 

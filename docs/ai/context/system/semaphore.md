@@ -51,7 +51,7 @@ quory 側の鍵を、ansy と同じ判断で消してはならない義務の正
 
 ## OperatorがUbuntu月次applyを起動するトークン(2026-12-12)
 
-**quoryのOperatorがSemaphoreのjobを起動できるのは、Ubuntu月次applyを1台分だけ起動するwrapperからだけである**(ADR-018、`ubuntu_vm_patch_policy.md` UV-095)。wrapperと手順の正本はquory側のoperator-runtimeにある。
+**quoryのOperatorは、Ubuntu月次applyを1台分だけ起動するwrapperからjobを起動する**(ADR-018、`ubuntu_vm_patch_policy.md` UV-095)。Operatorが起動できるほかのjobは、下の節(ADR-019 / 020 / 021)にある。wrapperと手順の正本はquory側のoperator-runtimeにある。
 
 - トークンは専用のSemaphoreユーザー `semaphore-ubuntu-apply` のもので、project `homelab-ansible` でのroleは `task_runner`(jobを起動できる最小のrole)。読み取り用のguestトークン(上の節、Operatorの`~/.semaphore/api`)とは別に発行し、別に失効できる。
 - **Semaphoreのroleはテンプレート単位に絞れない。** 起動できる範囲を1テンプレート・1台に絞っているのはwrapperであり、トークンそのものはproject内の任意のテンプレートを起動できる。トークンをほかの用途へ流用しない。
@@ -60,6 +60,12 @@ quory 側の鍵を、ansy と同じ判断で消してはならない義務の正
 ## Operatorがinitramfsの作り直しと再起動を起動するトークン(2026-12-13)
 
 ADR-019。wrapper `bin/semaphore-initramfs-reboot`(operator-runtime)がテンプレート `UN-SAFE: Initramfs rebuild reboot` を1台分だけ起動する。トークンは専用ユーザーの `task_runner` のもので、`~/.semaphore/initramfs-reboot-token` に置き、上の2つのトークンとは別に発行・失効する。roleがテンプレート単位に絞れないこと、ほかの用途へ流用しないことは上の節と同じ。
+
+## OperatorがSemaphoreの週次版上げと手動ロールバックを起動するトークン(2026-12-27)
+
+ADR-021。operator-runtimeの専用wrapperが、テンプレート `UN-SAFE: Semaphore upgrade weekly` と `UN-SAFE: Semaphore rollback` だけを、決まった値で起動する。トークンは専用ユーザーの `task_runner` のもので、ほかの3つ(Ubuntu月次apply / initramfs / SAFE・SEMI-SAFE)のトークンとも、guestトークンとも別に発行・失効する。roleがテンプレート単位に絞れないこと、ほかの用途へ流用しないことは上の節と同じ。
+
+週次版上げが毎回作って消す試験用のトークン(専用ユーザー `semaphore-upgrade-smoke`、TTL 1h)は、これとは別物である。
 
 ## OperatorがSAFE / SEMI-SAFEのテンプレートを起動・再実行・停止するトークン(2026-12-22)
 

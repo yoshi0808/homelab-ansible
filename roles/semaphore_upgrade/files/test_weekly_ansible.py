@@ -17,13 +17,13 @@ def named(directory, file, name):
 
 
 class AnsibleGuards(unittest.TestCase):
-    def run_tasks(self, tasks, variables=None):
+    def run_tasks(self, tasks, variables=None, check=False):
         with tempfile.TemporaryDirectory(prefix='weekly-ansible-', dir='/tmp') as tmp:
             path = Path(tmp) / 'fixture.yml'
             path.write_text(yaml.safe_dump([{'name': 'Local production expressions', 'hosts': 'localhost',
                                             'connection': 'local', 'gather_facts': False, 'become': False,
                                             'vars': variables or {}, 'tasks': tasks}], allow_unicode=True))
-            result = subprocess.run(['ansible-playbook', '-i', 'localhost,', str(path)], cwd=ROOT, capture_output=True, text=True)
+            result = subprocess.run(['ansible-playbook', '-i', 'localhost,', str(path)] + (['--check'] if check else []), cwd=ROOT, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             return result.stdout
 
@@ -61,13 +61,16 @@ class AnsibleGuards(unittest.TestCase):
                     resolved = PlayContext(play=play).set_task_and_variable_override(task, values, Templar(loader=loader, variables=values))
                 self.assertEqual(resolved.connection, transport)
                 if peer == 'fixture_peer': self.assertEqual(resolved.remote_addr, 'fixture-peer.invalid')
+            real_inventory = InventoryManager(loader=loader, sources=[str(ROOT / 'inventories/homelab')])
+            real_manager = VariableManager(loader=loader, inventory=real_inventory)
+            self.assertNotIn('ansible_connection', real_manager.get_vars(host=real_inventory.get_host('ansy')))
             loader.cleanup_all_tmp_files()
 
     def test_weekly_requires_independent_id(self):
         task = yaml.safe_load((ROOT / 'playbooks/semaphore_upgrade_weekly.yml').read_text())[0]['tasks'][0]
         import copy
         task = copy.deepcopy(task)
-        task['ansible.builtin.assert']['that'] = task['ansible.builtin.assert']['that'][:1]
+        task['ansible.builtin.assert']['that'] = [x for x in task['ansible.builtin.assert']['that'] if 'SEMAPHORE_TASK_ID' in x]
         # Use the actual assert with controlled controller environments.
         for value, accepted in [('', False), ('17', True)]:
             with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
@@ -89,6 +92,53 @@ class AnsibleGuards(unittest.TestCase):
                 '(' + cleanup['when'] + ') == ' + str(expected).lower()]}}],
                 {'semaphore_upgrade_weekly_handed_off': handed, 'semaphore_upgrade_weekly_result_received': received})
 
+    def test_real_result_wait_retries_missing_file_and_rescue_preserves_token(self):
+        import copy
+        import threading
+        production = yaml.safe_load((WEEKLY / 'tasks/ansy.yml').read_text())[0]
+        wait = next(t for t in production['block'] if t['name'] == "Await this transaction's result without trusting an old file")
+        receipt = next(t for t in production['block'] if t['name'] == 'Record confirmed detached completion')
+        for succeeds in (True, False):
+            with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
+                result_file = Path(tmp) / 'result'
+                local_wait = copy.deepcopy(wait)
+                if not succeeds: local_wait['delay'] = 0
+                cleanup = {'name': 'Observe guarded revocation', 'ansible.builtin.set_fact': {'fixture_revoked': True},
+                           'when': production['always'][0]['when']}
+                flow = [
+                    {'name': 'Provide only an in-memory controller plan', 'ansible.builtin.add_host': {
+                        'name': 'quory', 'semaphore_upgrade_weekly_plan': {'skip_ansy': False, 'ansy_transaction': 'fixture'}}},
+                    {'name': 'Wait and observe rescue', 'block': [local_wait, receipt],
+                     'rescue': [{'name': 'Observe uncertain result', 'ansible.builtin.set_fact': {'fixture_rescued': True}}],
+                     'always': [cleanup]},
+                    {'name': 'Consume wait outcome', 'ansible.builtin.assert': {'that': [
+                        'fixture_revoked | default(false) == ' + str(succeeds).lower(),
+                        'fixture_rescued | default(false) == ' + str(not succeeds).lower(),
+                        'semaphore_upgrade_weekly_ansy_result.attempts | int >= 2' if succeeds else 'semaphore_upgrade_weekly_ansy_result.failed']}}
+                ]
+                timer = threading.Timer(4, lambda: result_file.write_text('{"transaction":"fixture"}')) if succeeds else None
+                if timer: timer.start()
+                try:
+                    self.run_tasks(flow, {'semaphore_upgrade_weekly_result_file': str(result_file),
+                        'semaphore_upgrade_weekly_wait_seconds': 9 if succeeds else 0,
+                        'semaphore_upgrade_weekly_handed_off': True, 'semaphore_upgrade_weekly_result_received': False})
+                finally:
+                    if timer: timer.cancel(); timer.join()
+
+    def test_prepare_mode_conflict_and_check_only(self):
+        import copy
+        guard = copy.deepcopy(yaml.safe_load((ROOT / 'playbooks/semaphore_upgrade_weekly.yml').read_text())[0]['tasks'][0])
+        guard['ansible.builtin.assert']['that'] = [guard['ansible.builtin.assert']['that'][0]]
+        self.run_tasks([{'name': 'Reject contradictory modes', 'block': [guard], 'rescue': [
+            {'name': 'Observe conflict', 'ansible.builtin.set_fact': {'rejected': True}}]},
+            {'name': 'Require rejection', 'ansible.builtin.assert': {'that': 'rejected'}}],
+            {'quory_prepare_only': True, 'proceed_to_quory': True})
+        tasks = yaml.safe_load((WEEKLY / 'tasks/main.yml').read_text())
+        display = next(t for t in tasks if t['name'] == 'Show weekly stages in check mode')
+        skipped = [t for t in tasks if t['name'] in ['Prepare quory and test its registered connection only', 'Discover the weekly candidate']]
+        output = self.run_tasks([display] + skipped, {'quory_prepare_only': True}, check=True)
+        self.assertIn('Would provision quory', output)
+
     def test_weekly_defaults_resolve_shared_paths_and_names(self):
         defaults = yaml.safe_load((WEEKLY / 'defaults/main.yml').read_text())
         defaults['role_path'] = str(WEEKLY)
@@ -98,6 +148,21 @@ class AnsibleGuards(unittest.TestCase):
             'semaphore_upgrade_weekly_inventory_name == semaphore_upgrade_weekly_template_defaults.semaphore_templates_inventory_name',
             'semaphore_upgrade_weekly_admin_token_file | length > 0',
             'semaphore_upgrade_weekly_result_file | length > 0']}}], defaults)
+
+    def test_shared_provision_input_types_for_prepare_and_upgrade(self):
+        import copy
+        defaults = yaml.safe_load((WEEKLY / 'defaults/main.yml').read_text())
+        defaults['role_path'] = str(WEEKLY)
+        for transaction in ('', 'a' * 32):
+            with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
+                task = copy.deepcopy(yaml.safe_load((WEEKLY / 'tasks/provision_inputs.yml').read_text())[0])
+                task['ansible.builtin.copy'].update(owner=str(os.getuid()), group=str(os.getgid()))
+                self.run_tasks([task, {'name': 'Read helper inputs', 'ansible.builtin.slurp': {'src': tmp + '/inputs'}, 'register': 'inputs'},
+                    {'name': 'Consume helper inputs', 'ansible.builtin.assert': {'that': [
+                        '(inputs.content | b64decode | from_json).smoke_timeout is integer',
+                        '(inputs.content | b64decode | from_json).transaction == semaphore_upgrade_weekly_transaction',
+                        '(inputs.content | b64decode | from_json).token_file is string']}}],
+                    {**defaults, 'semaphore_upgrade_weekly_run_file': tmp + '/inputs', 'semaphore_upgrade_weekly_transaction': transaction})
 
     def test_origin_identity_and_other_jobs_matrix(self):
         classify = named(UPGRADE, 'upgrade_diagnose.yml', 'Classify the current upgrade job explicitly')
@@ -113,6 +178,7 @@ class AnsibleGuards(unittest.TestCase):
         workflow = []
         for description, launched, current_id, observed, expect_ok in [
                 ('manual', True, '7', [manual], True), ('weekly', True, '7', [weekly], True),
+                ('empty ID multiple', True, '', [manual, stale], False), ('empty ID zero', True, '', [], False),
                 ('CLI', False, '', [], True), ('CLI with stale row', False, '', [manual], False),
                 ('multiple', True, '7', [manual, stale], False), ('unrelated', True, '9', [unrelated], False),
                 ('unrelated plus stale', True, '9', [stale, unrelated], False),

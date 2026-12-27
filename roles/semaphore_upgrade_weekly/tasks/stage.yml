@@ -1,20 +1,8 @@
 ---
-- name: Prepare verification resources before baseline and backup
-  ansible.builtin.copy:
-    dest: "{{ semaphore_upgrade_weekly_run_file }}"
-    owner: root
-    group: root
-    mode: "0600"
-    content: >-
-      {{ {'host': inventory_hostname, 'api_url': semaphore_upgrade_weekly_api_url,
-          'admin_token_file': semaphore_upgrade_weekly_admin_token_file,
-          'project_name': semaphore_upgrade_weekly_project_name,
-          'inventory_name': semaphore_upgrade_weekly_inventory_name,
-          'environment_name': semaphore_upgrade_weekly_environment_name,
-          'repository_name': semaphore_upgrade_weekly_repository_name,
-          'binary': semaphore_upgrade_weekly_binary, 'config': semaphore_upgrade_weekly_config_path,
-          'token_file': semaphore_upgrade_weekly_token_file,
-          'transaction': hostvars.quory.semaphore_upgrade_weekly_plan.transaction} | to_nice_json }}
+- name: Prepare common provisioning inputs
+  ansible.builtin.include_tasks: provision_inputs.yml
+  vars:
+    semaphore_upgrade_weekly_transaction: "{{ hostvars.quory.semaphore_upgrade_weekly_plan.transaction }}"
 
 - name: Ensure resources match and issue a short-lived task_runner token
   ansible.builtin.command:
