@@ -1,0 +1,24 @@
+---
+semaphore_operator_token_owner: yoshi
+semaphore_operator_token_kinds:
+  semaphore-upgrade:
+    username: semaphore-upgrade-runner
+    path: "/home/{{ semaphore_operator_token_owner }}/.semaphore/semaphore-upgrade-token"
+  operator-token:
+    username: semaphore-token-issuer
+    path: "/home/{{ semaphore_operator_token_owner }}/.semaphore/semaphore-operator-token-token"
+semaphore_operator_token_kind: "{{ '' if token_kind is not defined or token_kind is none else token_kind }}"
+semaphore_operator_token_action: "{{ 'ensure' if action is not defined or action is none or action == '' else action }}"
+# Shared weekly defaults reference these names internally.
+semaphore_upgrade_weekly_upgrade_defaults: >-  # noqa: var-naming[no-role-prefix]
+  {{ lookup('file', role_path + '/../semaphore_upgrade/defaults/main.yml') | from_yaml }}
+semaphore_upgrade_weekly_template_defaults: >-  # noqa: var-naming[no-role-prefix]
+  {{ lookup('file', role_path + '/../semaphore_templates/defaults/main.yml') | from_yaml }}
+semaphore_operator_token_api_url: "{{ semaphore_operator_token_weekly.semaphore_upgrade_weekly_api_url }}"
+semaphore_operator_token_binary: "{{ semaphore_operator_token_weekly.semaphore_upgrade_weekly_binary }}"
+semaphore_operator_token_config: "{{ semaphore_operator_token_weekly.semaphore_upgrade_weekly_config_path }}"
+semaphore_operator_token_admin_file: "{{ semaphore_operator_token_weekly.semaphore_upgrade_weekly_admin_token_file }}"
+semaphore_operator_token_project_name: "{{ semaphore_operator_token_weekly.semaphore_upgrade_weekly_project_name }}"
+semaphore_operator_token_script: /usr/local/libexec/semaphore-operator-token
+semaphore_operator_token_shared_script: /usr/local/libexec/semaphore-operator-token-shared
+semaphore_operator_token_lock: /run/lock/semaphore-operator-token.lock

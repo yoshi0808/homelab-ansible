@@ -76,8 +76,8 @@ wrapperは呼ぶたびに確認画面を通す(Claude Codeの権限設定のask)
 
 ### 6a. トークンはquoryのジョブが作る(Yoshinobu決定、2026-12-27)
 
-専用ユーザーの作成とトークンの発行は、人ではなくquoryのAnsibleのジョブが行う。ジョブはSemaphore CLI(`semaphore users add` / `users token create`)で専用ユーザーとトークンを作り、`~/.semaphore/semaphore-upgrade-token` に0600で置く。週次版上げの `provision` が試験用トークンで同じことをしており、作り方は実機(ansy)で確かめてある。
+専用ユーザーの作成とトークンの発行は、人ではなくquoryのAnsibleのジョブが行う。ジョブは、専用ユーザーをadminのAPIで作り、トークンをSemaphore CLI(`users token create`)で作って、`~/.semaphore/semaphore-upgrade-token` に0600で置く。週次版上げの `provision` が試験用トークンで同じことをしており、作り方は実機(ansy)で確かめてある。
 
 - 要るもの: 新しいテンプレート1つ(classはYoshinobuが決める。EXEC-062)
 - 変わる安全の範囲: 長く使うトークンをジョブが作り、Operatorのホームへ置くことになる。失効と作り直しもジョブでできるようになる
-- ジョブの中身(流し直したときの動き、失効のさせ方、起動する人)は別の案で決める。その案が決まって実装されるまで、wrapperはトークンが無いことを理由に止まる(3節)
+- ジョブの中身は記録021、ジョブを起動するwrapperの要件は記録022にある(ADR-022)。ジョブが最初にトークンを置くまで、wrapperはトークンが無いことを理由に止まる(3節)

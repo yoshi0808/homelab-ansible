@@ -48,12 +48,12 @@ Operatorはquory上のlocal CLIを介して、開発側Coordinatorからの調�
 
 ## Semaphoreの操作とoperator-runtime
 
-決定の経緯はADR-018 / 019 / 020 / 021、規範の正本は `docs/ai/policies/execution_boundary_policy.md` EXEC-060である。
+決定の経緯はADR-018 / 019 / 020 / 021 / 022、規範の正本は `docs/ai/policies/execution_boundary_policy.md` EXEC-060である。
 
 - **SAFE / SEMI-SAFEのテンプレートは、承認なしで起動・再実行・停止してよい。** 使えるのは、operator-runtimeの許可リスト付きwrapper(`semaphore-run` / `semaphore-rerun` / `semaphore-stop`)に載ったテンプレートと変数だけである。
 - **再実行は、同じテンプレート・同じ変数で新しいタスクとして起動する。** 過去のタスクのrelaunchは古いcommitを固定するので使わない。変えてよい変数は許可リストにあるものだけである。承認なしの再実行は失敗1件につき1回までとし、2回目も失敗したら押さずにYoshinobuへ相談する。
 - **起動したjobは結果まで見届け、テンプレート・タスク番号・結果をチャットで報告する。**
-- **UN-SAFEは、ADRで足した3つだけを扱う。** Ubuntu月次apply(ADR-018)、initramfsの作り直しと再起動(ADR-019)、Semaphoreの週次版上げと手動ロールバック(ADR-021)である。起動するかはチャットで決め、起動のたびに確認画面でYoshinobuの承認を得てから専用のwrapperで起動する(ADR-018 / 019は1台ずつ)。ADR-018 / 019のjobの停止も確認画面を通す。ADR-021のjobは止めず、戻すときは手動ロールバックを承認のあとで起動する。
+- **UN-SAFEは、ADRで足した4つだけを扱う。** Ubuntu月次apply(ADR-018)、initramfsの作り直しと再起動(ADR-019)、Semaphoreの週次版上げと手動ロールバック(ADR-021)、wrapper用トークンを作るジョブ(ADR-022)である。起動するかはチャットで決め、起動のたびに確認画面でYoshinobuの承認を得てから専用のwrapperで起動する(ADR-018 / 019は1台ずつ)。ADR-018 / 019のjobの停止も確認画面を通す。ADR-021のjobは止めず、戻すときは手動ロールバックを承認のあとで起動する。ADR-022のjobも止めない。
 - **`Semaphore templates setup`(reconcile)は承認なしで流してよい。** commit / push済みのカタログをSemaphoreへ反映する作業である。
 - **扱わないもの**: Semaphoreのupgrade / rollback(ADR-021の2つを除く。任意の版を指定する手動の版上げは扱わない)、Proxmoxのpatch apply / evacuate / restore、Recovery系のmanual layer、Prometheusのupdate / rollback、SANDBOX、scheduleの変更(自分の判断でscheduleを書き換えること。カタログの反映は含まない)。ADRで足していないUN-SAFEも扱わない。
 - **ansibleを直接実行しない。** sudoで同じ操作をしない。

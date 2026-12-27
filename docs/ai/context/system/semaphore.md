@@ -67,6 +67,15 @@ ADR-021。operator-runtimeの専用wrapperが、テンプレート `UN-SAFE: Sem
 
 週次版上げが毎回作って消す試験用のトークン(専用ユーザー `semaphore-upgrade-smoke`、TTL 1h)は、これとは別物である。
 
+## Operatorのwrapper用トークンを作るジョブ(2026-12-27)
+
+ADR-022。テンプレート `UN-SAFE: Semaphore operator token`(`playbooks/semaphore_operator_token.yml`)が、wrapper用の専用ユーザー(`task_runner`)とトークンを作り、作り直し、失効させる。種類の表(ユーザー名と置き場)はroleのdefaultsが持つ。今の種類は、ADR-021のwrapperが使う `semaphore-upgrade` と、このジョブのwrapperが使う `operator-token` の2つで、置き場はOperatorのユーザーの `~/.semaphore/` である。
+
+- 作るのはSemaphore CLI(`users token create`)で、admin用トークン(reconcileのもの)はユーザーとroleの確認と失効にだけ使う。
+- 失効は専用ユーザーの削除で行う。ユーザーを消すと、そのユーザーのトークンも効かなくなる(2026-12-27、ansyで確認)。
+- 最初の1回はYoshinobuがSemaphoreで押す。2回目からは、承認のあとでOperatorがwrapperで起動する。`operator-token` が使えなくなったときも、Yoshinobuが押す。
+- 作るトークンは、どれもproject内の任意のテンプレートを起動できる(roleがテンプレート単位に絞れないことは上の節と同じ)。種類ごとに1つのwrapperだけが使い、ほかの用途へ流用しない。
+
 ## OperatorがSAFE / SEMI-SAFEのテンプレートを起動・再実行・停止するトークン(2026-12-22)
 
 ADR-020。operator-runtimeのwrapper `semaphore-run` / `semaphore-rerun` / `semaphore-stop` が、許可リストに載ったテンプレートだけを扱う。許可リストの正本はoperator-runtimeにある。

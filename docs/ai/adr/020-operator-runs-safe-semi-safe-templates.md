@@ -27,7 +27,7 @@ Yoshinobu の決定(2026-12-22)による。
 ### 何を起動してよいか
 
 - **SAFE と SEMI-SAFE の本番テンプレートは、quory の Operator が承認なしで起動・再実行・停止してよい。** 報告は事後に、Yoshinobu とのチャットで行う。報告するのは、起動したテンプレート・タスク番号・結果である。
-- **UN-SAFE は、ADR で1つずつ足したものだけを対象にする。** 今は ADR-018(Ubuntu 月次 apply)と ADR-019(initramfs の作り直しと再起動)の2つで、起動の扱いは各 ADR のまま変えない。起動するかはチャットで決め、Operator の確認画面で承認を受ける。**この2つの job の停止は、確認画面を通して許す。** 各 ADR では停止を行わないとしていたので、これは各 ADR の決定を広げる。(2026-12-27 に ADR-021 が、UN-SAFE のうち Semaphore の週次版上げと手動ロールバックを足した。その2つの job は停止しない。)
+- **UN-SAFE は、ADR で1つずつ足したものだけを対象にする。** 今は ADR-018(Ubuntu 月次 apply)と ADR-019(initramfs の作り直しと再起動)の2つで、起動の扱いは各 ADR のまま変えない。起動するかはチャットで決め、Operator の確認画面で承認を受ける。**この2つの job の停止は、確認画面を通して許す。** 各 ADR では停止を行わないとしていたので、これは各 ADR の決定を広げる。(2026-12-27 に ADR-021 が、UN-SAFE のうち Semaphore の週次版上げと手動ロールバックを足した。その2つの job は停止しない。)(2026-12-27 に ADR-022 が、wrapper 用トークンを作るジョブを足した。その job も停止しない。)
 - **対象外(class によらず Operator は起動・再実行・停止しない):**
   - Semaphore の upgrade / rollback
   - Proxmox の patch apply / evacuate / restore

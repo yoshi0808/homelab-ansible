@@ -1,0 +1,10 @@
+---
+# catalog uses --limit quory; Coordinator can explicitly select ansy for testing.
+# tester-gate: check-mode-native — --checkは対象・引数検証と段取り表示のみ。helper配置・API・token発行失効・ファイル操作は通常実行に限定する
+- name: Manage Semaphore wrapper tokens on one selected host
+  hosts: semaphore_servers
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  roles:
+    - semaphore_operator_token

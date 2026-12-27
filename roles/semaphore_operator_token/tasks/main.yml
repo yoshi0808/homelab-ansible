@@ -1,0 +1,92 @@
+---
+- name: Load canonical weekly defaults as trusted Ansible variables
+  ansible.builtin.include_vars:
+    file: "{{ role_path }}/../semaphore_upgrade_weekly/defaults/main.yml"
+    name: semaphore_operator_token_weekly
+
+- name: Require one explicit Semaphore target and valid token operation
+  ansible.builtin.assert:
+    that:
+      - ansible_play_hosts_all | length == 1
+      - inventory_hostname in ['quory', 'ansy']
+      - semaphore_operator_token_action in ['ensure', 'revoke']
+      - semaphore_operator_token_kind == '' or semaphore_operator_token_kind in semaphore_operator_token_kinds
+      - semaphore_operator_token_action != 'revoke' or semaphore_operator_token_kind != ''
+    fail_msg: "Select one ansy/quory target; ensure accepts empty kind, revoke requires an explicit known kind."
+
+- name: Show token management plan in check mode
+  ansible.builtin.debug:
+    msg: "Would {{ semaphore_operator_token_action }} {{ semaphore_operator_token_kind | default('all kinds', true) }}; no credentials or files changed."
+  when: ansible_check_mode
+
+- name: Manage tokens outside check mode
+  when: not ansible_check_mode
+  tags: [destructive]
+  block:
+    - name: Ensure helper installation directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - "{{ semaphore_operator_token_script | dirname }}"
+        - "{{ semaphore_operator_token_shared_script | dirname }}"
+
+    - name: Install shared credential-safe transport helpers
+      ansible.builtin.copy:
+        src: "{{ role_path }}/../semaphore_upgrade/files/semaphore-upgrade-detached.py"
+        dest: "{{ semaphore_operator_token_shared_script }}"
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install token lifecycle helper
+      ansible.builtin.copy:
+        src: semaphore-operator-token.py
+        dest: "{{ semaphore_operator_token_script }}"
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Allocate private operation inputs
+      ansible.builtin.tempfile:
+        state: file
+        prefix: semaphore-operator-token-
+      register: semaphore_operator_token_inputs
+      changed_when: false
+
+    - name: Run credential operation with private inputs
+      block:
+        - name: Write paths and operation parameters only
+          ansible.builtin.copy:
+            dest: "{{ semaphore_operator_token_inputs.path }}"
+            owner: root
+            group: root
+            mode: "0600"
+            content: >-
+              {{ {'owner': semaphore_operator_token_owner, 'kinds': semaphore_operator_token_kinds,
+                  'kind': semaphore_operator_token_kind, 'action': semaphore_operator_token_action,
+                  'api_url': semaphore_operator_token_api_url, 'binary': semaphore_operator_token_binary,
+                  'config': semaphore_operator_token_config, 'admin_file': semaphore_operator_token_admin_file,
+                  'project_name': semaphore_operator_token_project_name, 'lock': semaphore_operator_token_lock,
+                  'shared_script': semaphore_operator_token_shared_script} | to_nice_json }}
+          changed_when: false
+
+        - name: Ensure or revoke wrapper tokens
+          ansible.builtin.command:
+            argv: ["{{ semaphore_operator_token_script }}", "{{ semaphore_operator_token_inputs.path }}"]
+          register: semaphore_operator_token_result
+          changed_when: (semaphore_operator_token_result.stdout | from_json).changed | bool
+          no_log: true
+
+        - name: Show credential-free operation summary
+          ansible.builtin.debug:
+            msg: "{{ (semaphore_operator_token_result.stdout | from_json).summary }}"
+      always:
+        - name: Remove private operation inputs
+          ansible.builtin.file:
+            path: "{{ semaphore_operator_token_inputs.path }}"
+            state: absent
+          changed_when: false

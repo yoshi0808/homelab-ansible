@@ -378,6 +378,24 @@ semaphore_templates_catalog:
       - { name: rollback, title: rollback, required: true, description: "明示ロールバック", default_value: "true" }
       - { name: rollback_to, title: rollback_to, description: "復帰する旧版。空なら最新backup" }
 
+  - playbook: playbooks/semaphore_operator_token.yml
+    class: UN-SAFE
+    title: "Semaphore operator token"
+    arguments: ["--limit", "quory"]
+    class_reason: "project内のjobを起動できる資格情報の発行・失効。check modeは表示だけ"
+    survey_vars:
+      - name: token_kind
+        title: token_kind
+        type: enum
+        required: false
+        description: "空ならensureで全種類。revokeは種類必須"
+        values: [{ name: operator-token, value: operator-token }, { name: semaphore-upgrade, value: semaphore-upgrade }]
+      - name: action
+        title: action
+        type: enum
+        default_value: ensure
+        values: [{ name: ensure, value: ensure }, { name: revoke, value: revoke }]
+
   # Stage 2: Yoshinobu classified the entry UN-SAFE and the read-only
   # connection check SAFE. No weekly schedule is added here.
   - playbook: playbooks/semaphore_upgrade_weekly.yml
