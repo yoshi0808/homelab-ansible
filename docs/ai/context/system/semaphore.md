@@ -98,7 +98,7 @@ ADR-020。operator-runtimeのwrapper `semaphore-run` / `semaphore-rerun` / `sema
 
 ## インストールと版上げ(2026-08-10 ansy 実測)
 
-**apt リポジトリは存在しない。`apt upgrade` では上がらない。** 導入は GitHub Releases の `.deb` を `apt install ./semaphore_X.Y.Z_linux_amd64.deb` で入れた形で、apt から見た供給元は `/var/lib/dpkg/status` だけである(`apt-cache policy semaphore`)。`/etc/apt/sources.list.d/` に semaphore の source は無い。上流も apt リポジトリを提供しておらず、公式の Upgrading 手順自体が「Releases から `.deb` を落として `dpkg -i`」である。**新版の検知は `roles/semaphore_update_check/` が GitHub Releases API で行う**(毎月10日、`SAFE: Semaphore update check monthly`)。**適用は `playbooks/semaphore_upgrade.yml` が行い、schedule には載せない**(手順の正本はこの playbook と `roles/semaphore_upgrade/` であり、`docs/ai/reviews/semaphore_upgrade/2026-08-18_002_manual_procedure.md` は自動化が使えないときの退避路として残す)。
+**apt リポジトリは存在しない。`apt upgrade` では上がらない。** 導入は GitHub Releases の `.deb` を `apt install ./semaphore_X.Y.Z_linux_amd64.deb` で入れた形で、apt から見た供給元は `/var/lib/dpkg/status` だけである(`apt-cache policy semaphore`)。`/etc/apt/sources.list.d/` に semaphore の source は無い。上流も apt リポジトリを提供しておらず、公式の Upgrading 手順自体が「Releases から `.deb` を落として `dpkg -i`」である。**新版の検知は `roles/semaphore_update_check/` が GitHub Releases API で行う**(毎月10日、`SAFE: Semaphore update check monthly`)。**版を指定する手動の適用は `playbooks/semaphore_upgrade.yml` が行い、schedule には載せない。週次版上げ(ADR-021、`playbooks/semaphore_upgrade_weekly.yml`)は、`semaphore_schedules_catalog` のscheduleで毎週土曜13:00 JSTに動き、quoryまで進む**(手順の正本はこの playbook と `roles/semaphore_upgrade/` であり、`docs/ai/reviews/semaphore_upgrade/2026-08-18_002_manual_procedure.md` は自動化が使えないときの退避路として残す)。
 
 **この `.deb` が持つファイルは `/usr/bin/semaphore` の1つだけで、maintainer script を持たない**(`/var/lib/dpkg/info/semaphore.list`、postinst / prerm ともに存在しない)。したがって:
 

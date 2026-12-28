@@ -306,6 +306,8 @@ _ENVIRONMENT_ALLOWED_KEYS = frozenset(
     | {
         'semaphore_templates_api_base_url',
         'semaphore_templates_api_validate_certs',
+        # Semaphore weekly upgrade (ADR-021): bool string only, checked below.
+        'proceed_to_quory',
     }
 )
 
@@ -335,6 +337,8 @@ def _environment_value_is_allowed(key, value):
         )
     if key == 'semaphore_templates_api_validate_certs':
         return isinstance(value, str) and value == 'true'
+    if key == 'proceed_to_quory':
+        return isinstance(value, str) and value in _ENVIRONMENT_BOOL_STRINGS
     if key in _ENVIRONMENT_OPERATION_VALUES:
         return isinstance(value, str) and value in _ENVIRONMENT_OPERATION_VALUES[key]
     if isinstance(value, _PARAMS_ALLOWED_VALUE_TYPES):
@@ -394,7 +398,8 @@ def _environment_public_problems(environment):
         _ENVIRONMENT_ALLOWED_KEYS,
         _environment_value_is_allowed,
         "force_renew / dry_run / debug_level / "
-        "ubuntu_vm_full_upgrade_operation / prometheus_update_check_operation",
+        "ubuntu_vm_full_upgrade_operation / prometheus_update_check_operation / "
+        "proceed_to_quory",
     )
 
 

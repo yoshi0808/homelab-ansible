@@ -455,7 +455,7 @@ semaphore_templates_catalog:
         values: [{ name: ensure, value: ensure }, { name: revoke, value: revoke }]
 
   # Stage 2: Yoshinobu classified the entry UN-SAFE and the read-only
-  # connection check SAFE. No weekly schedule is added here.
+  # connection check SAFE. The weekly schedule is in semaphore_schedules_catalog.
   - playbook: playbooks/semaphore_upgrade_weekly.yml
     class: UN-SAFE
     title: "Semaphore upgrade weekly"
@@ -1160,6 +1160,17 @@ semaphore_schedules_catalog:
     active: true
     task_params:
       environment: "{}"
+
+  # Semaphore本体の週次版上げ(ADR-021)。毎週土曜 13:00 JST、Yoshinobu決定
+  # (2026-12-28)。新版があればansyで試し、通ればquoryへ進む(proceed_to_quory)。
+  # Notion「バッチ処理工程管理表」で土曜13時台に予定が無いことを確かめた。
+  # この行自身が土曜13:00の枠を使う。
+  - name: "UN-SAFE: Semaphore upgrade weekly"
+    template: "UN-SAFE: Semaphore upgrade weekly"
+    cron: "0 13 * * 6"
+    active: true
+    task_params:
+      environment: '{"proceed_to_quory":"true"}'
 
   # Bootstrap daily reconcile. The canonical URL is rendered from the
   # filter-plugin constant so the catalog does not duplicate its source.

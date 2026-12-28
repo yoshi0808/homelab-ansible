@@ -1,7 +1,8 @@
 ---
 # Run from quory without --limit. Default stops after ansy; proceeding requires
 # -e proceed_to_quory=true. allow_excluded_version=X.Y.Z overrides that version's
-# exclusion for this invocation. No schedule is installed.
+# exclusion for this invocation. The weekly schedule (semaphore_schedules_catalog)
+# passes proceed_to_quory=true.
 # quory_prepare_only=true provisions quory and runs one check, without upgrades.
 # tester-gate: check-mode-native — --checkは入力検証と段取り表示のみ。探索・台帳・API資源・token・download・版上げ・通知は通常実行に限定する
 - name: Require the complete weekly inventory before selecting any host

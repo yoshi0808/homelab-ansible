@@ -41,6 +41,24 @@ class OperationEnvironmentTests(unittest.TestCase):
                 self.assertIn('許可契約', result['errors'][0])
                 self.assertNotIn('destroy-everything', result['errors'][0])
 
+    def test_proceed_to_quory_accepts_only_bool_strings(self):
+        for value in ('true', 'false'):
+            with self.subTest(value=value):
+                self.assertEqual(self._preflight_single_environment({'proceed_to_quory': value})['errors'], [])
+        for value in ('yes', 1, True):
+            with self.subTest(value=value):
+                result = self._preflight_single_environment({'proceed_to_quory': value})
+                self.assertEqual(len(result['errors']), 1, result['errors'])
+                self.assertIn('proceed_to_quory', result['errors'][0])
+
+    def test_proceed_to_quory_is_rejected_in_native_params_axis(self):
+        catalog = fx.baseline_catalog()
+        catalog[0]['task_params'] = {'environment': '{}', 'params': {'proceed_to_quory': True}}
+        result = semaphore_schedules_preflight(
+            catalog, fx.baseline_observed_schedules(), fx.baseline_observed_templates(), closed_world=False)
+        self.assertEqual(len(result['errors']), 1, result['errors'])
+        self.assertIn('params.proceed_to_quory', result['errors'][0])
+
     def test_operation_key_is_rejected_in_native_params_axis(self):
         catalog = fx.baseline_catalog()
         catalog[0]['task_params'] = {
