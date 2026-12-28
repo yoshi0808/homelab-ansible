@@ -69,7 +69,7 @@ ADR-021。operator-runtimeの専用wrapperが、テンプレート `UN-SAFE: Sem
 
 ## Operatorのwrapper用トークンを作るジョブ(2026-12-27)
 
-ADR-022。テンプレート `UN-SAFE: Semaphore operator token`(`playbooks/semaphore_operator_token.yml`)が、wrapper用の専用ユーザー(`task_runner`)とトークンを作り、作り直し、失効させる。種類の表(ユーザー名と置き場)はroleのdefaultsが持つ。今の種類は、ADR-021のwrapperが使う `semaphore-upgrade` と、このジョブのwrapperが使う `operator-token` の2つで、置き場はOperatorのユーザーの `~/.semaphore/` である。
+ADR-022。テンプレート `UN-SAFE: Semaphore operator token`(`playbooks/semaphore_operator_token.yml`)が、wrapper用の専用ユーザー(`task_runner`)とトークンを作り、作り直し、失効させる。種類の表(ユーザー名と置き場)はroleのdefaultsが持つ。今の種類は、ADR-021のwrapperが使う `semaphore-upgrade`、このジョブのwrapperが使う `operator-token`、ADR-023のwrapperが使う `monitoring-update` の3つで、置き場はOperatorのユーザーの `~/.semaphore/` である。
 
 - 作るのはSemaphore CLI(`users token create`)で、admin用トークン(reconcileのもの)はユーザーとroleの確認と失効にだけ使う。
 - 失効は専用ユーザーの削除で行う。ユーザーを消すと、そのユーザーのトークンも効かなくなる(2026-12-27、ansyで確認)。
@@ -78,7 +78,7 @@ ADR-022。テンプレート `UN-SAFE: Semaphore operator token`(`playbooks/sema
 
 ## Operatorがmonnieの監視製品の版上げと週次ジョブを起動するトークン(2026-12-28)
 
-ADR-023。operator-runtimeの専用wrapperが、週次ジョブ、単製品の版上げと戻し、Prometheusの版上げと戻しの5つのテンプレートだけを、決まった値で起動する。トークンは専用ユーザーの `task_runner` のもので、ADR-022のジョブで発行する。そのための種類 `monitoring-update` は、roleのdefaultsへ足してから使う。トークンはほかのwrapper用のトークンとも、guestトークンとも別に失効する。roleがテンプレート単位に絞れないこと、ほかの用途へ流用しないことは上の節と同じ。
+ADR-023。operator-runtimeの専用wrapperが、週次ジョブ、単製品の版上げと戻し、Prometheusの版上げと戻しの5つのテンプレートだけを、決まった値で起動する。トークンは専用ユーザーの `task_runner` のもので、ADR-022のジョブで、種類 `monitoring-update` として発行する。トークンはほかのwrapper用のトークンとも、guestトークンとも別に失効する。roleがテンプレート単位に絞れないこと、ほかの用途へ流用しないことは上の節と同じ。
 
 ## OperatorがSAFE / SEMI-SAFEのテンプレートを起動・再実行・停止するトークン(2026-12-22)
 

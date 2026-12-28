@@ -444,7 +444,10 @@ semaphore_templates_catalog:
         type: enum
         required: false
         description: "空ならensureで全種類。revokeは種類必須"
-        values: [{ name: operator-token, value: operator-token }, { name: semaphore-upgrade, value: semaphore-upgrade }]
+        values:
+          - { name: operator-token, value: operator-token }
+          - { name: semaphore-upgrade, value: semaphore-upgrade }
+          - { name: monitoring-update, value: monitoring-update }
       - name: action
         title: action
         type: enum

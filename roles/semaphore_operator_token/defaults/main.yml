@@ -7,6 +7,9 @@ semaphore_operator_token_kinds:
   operator-token:
     username: semaphore-token-issuer
     path: "/home/{{ semaphore_operator_token_owner }}/.semaphore/semaphore-operator-token-token"
+  monitoring-update:
+    username: monitoring-update-runner
+    path: "/home/{{ semaphore_operator_token_owner }}/.semaphore/monitoring-update-token"
 semaphore_operator_token_kind: "{{ '' if token_kind is not defined or token_kind is none else token_kind }}"
 semaphore_operator_token_action: "{{ 'ensure' if action is not defined or action is none or action == '' else action }}"
 # Shared weekly defaults reference these names internally.

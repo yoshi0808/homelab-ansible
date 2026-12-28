@@ -285,6 +285,9 @@ class LocalAnsible(unittest.TestCase):
                 {'name': 'Consume input types', 'ansible.builtin.assert': {'fail_msg': '{{ (inputs.content | b64decode | from_json).api_url }}', 'that': [
                     '(inputs.content | b64decode | from_json).kinds is mapping',
                     '(inputs.content | b64decode | from_json).kinds["semaphore-upgrade"].path == "/home/yoshi/.semaphore/semaphore-upgrade-token"',
+                    '(inputs.content | b64decode | from_json).kinds["monitoring-update"].path == "/home/yoshi/.semaphore/monitoring-update-token"',
+                    '(inputs.content | b64decode | from_json).kinds["monitoring-update"].username == "monitoring-update-runner"',
+                    '(inputs.content | b64decode | from_json).kinds | length == 3',
                     '(inputs.content | b64decode | from_json).kind == ""',
                     '(inputs.content | b64decode | from_json).action == "ensure"',
                     '(inputs.content | b64decode | from_json).api_url == "https://ansy.internal:3000/api"',
