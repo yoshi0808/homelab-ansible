@@ -1,4 +1,6 @@
 ---
+# monnie: per-run priority-999 pins keep weekly-managed apt products at installed versions.
+# Simulation reports their unpinned candidates separately; apply rebuilds pins inside the shared lock.
 # ubuntu_vm_full_upgrade.yml - Monthly full-upgrade judgement + notification
 # for ansy/monnie/authy/quory, plus manual single-node apply. Ubuntu Pro +
 # unattended-upgrades already auto-applies security/ESM/ESM Apps patches

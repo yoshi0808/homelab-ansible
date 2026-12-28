@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Verify the four approved templates, temporary cap and deferred schedule."""
+"""Verify the four approved templates, the create cap of 4 and the deferred schedule."""
 from pathlib import Path
 import sys
 import yaml

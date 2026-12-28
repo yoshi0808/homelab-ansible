@@ -14,8 +14,34 @@ update_rc=$?
 check_out=$(apt-get check 2>&1)
 check_rc=$?
 
-sim_out=$(apt-get -s full-upgrade 2>&1)
-sim_rc=$?
+pin_meta='{}'
+unpinned_out=''
+unpinned_rc=0
+pin_args=()
+if [ "$#" -gt 0 ]; then
+  if pin_dir=$(mktemp -d); then
+    trap 'rm -rf -- "$pin_dir"' EXIT
+    pin_meta=$(python3 "${UBUNTU_PIN_HELPER:-$(dirname "$0")/ubuntu-full-upgrade-pin.py}" --directory "$pin_dir" \
+      --preferences "${UBUNTU_PIN_PREFERENCES:-/etc/apt/preferences}" "$@")
+    pin_prepare_rc=$?
+  else
+    pin_meta='{"errors":["cannot create private pin directory"]}'
+    pin_prepare_rc=1
+  fi
+  unpinned_out=$(apt-get -s full-upgrade 2>&1)
+  unpinned_rc=$?
+  if [ "$pin_prepare_rc" -eq 0 ] && [ -f "$pin_dir/preferences" ]; then
+    pin_args=(-o "Dir::Etc::Preferences=$pin_dir/preferences")
+    sim_out=$(apt-get "${pin_args[@]}" -s full-upgrade 2>&1)
+    sim_rc=$?
+  else
+    sim_out='run-local preferences could not be prepared'
+    sim_rc=1
+  fi
+else
+  sim_out=$(apt-get -s full-upgrade 2>&1)
+  sim_rc=$?
+fi
 
 # Raw extraction only (no filtering/classification): apt -s output lines are
 #   Inst <pkg> [<oldver>] (<newver> <source> [...])
@@ -72,6 +98,9 @@ fi
 reboot_required_flag="false"
 [ -f /var/run/reboot-required ] && reboot_required_flag="true"
 
+PIN_META="$pin_meta" \
+UNPINNED_OUT="$unpinned_out" \
+UNPINNED_RC="$unpinned_rc" \
 UPDATE_RC="$update_rc" \
 UPDATE_TAIL="$(printf '%s\n' "$update_out" | tail -20)" \
 CHECK_RC="$check_rc" \
@@ -107,6 +136,13 @@ REMV_RE = re.compile(r"^Remv (\S+)(?: \[([^\]]*)\])?")
 
 def lines(env_name):
     return [x for x in os.environ.get(env_name, "").splitlines() if x]
+
+
+def pin_metadata():
+    try:
+        return json.loads(os.environ["PIN_META"])
+    except ValueError:
+        return {"errors": ["pin helper returned unreadable observations"]}
 
 
 def inst_detail():
@@ -179,6 +215,12 @@ print(json.dumps({
     "apt_mark_showhold": {
         "rc": int(os.environ["HOLD_RC"]),
         "tail": os.environ.get("HOLD_TAIL", ""),
+    },
+    "pin": pin_metadata(),
+    "unpinned": {
+        "rc": int(os.environ["UNPINNED_RC"]),
+        "inst_detail": [{"name": m.group(1), "old": m.group(2) or "", "new": m.group(3) or ""}
+                        for line in os.environ["UNPINNED_OUT"].splitlines() if (m := INST_RE.match(line))],
     },
     "simulation": {
         "rc": int(os.environ["SIM_RC"]),

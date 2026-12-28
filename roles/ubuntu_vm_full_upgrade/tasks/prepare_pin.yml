@@ -1,0 +1,37 @@
+---
+- name: Create private per-apply pin directory after acquiring shared lock
+  ansible.builtin.tempfile:
+    state: directory
+    prefix: ubuntu-monthly-pin-
+  register: ubuntu_vm_full_upgrade_pin_dir
+
+- name: Prepare pins from versions read inside the lock
+  ansible.builtin.command:
+    argv: >-
+      {{ ['python3', ubuntu_vm_full_upgrade_pin_helper, '--directory', ubuntu_vm_full_upgrade_pin_dir.path,
+          '--preferences', ubuntu_vm_full_upgrade_preferences] + ubuntu_vm_full_upgrade_weekly_packages }}
+  register: ubuntu_vm_full_upgrade_pin_raw
+  changed_when: false
+
+- name: Read current pin observations
+  ansible.builtin.set_fact:
+    ubuntu_vm_full_upgrade_apply_pin: "{{ ubuntu_vm_full_upgrade_pin_raw.stdout | from_json }}"
+
+- name: Require usable apt configuration and installed versions
+  ansible.builtin.assert:
+    that: ubuntu_vm_full_upgrade_apply_pin.errors | length == 0
+    fail_msg: "{{ ubuntu_vm_full_upgrade_apply_pin.errors | join('; ') }}"
+
+- name: Simulate again inside lock with fresh pins without updating indexes
+  ansible.builtin.command:
+    argv: [apt-get, -o, "Dir::Etc::Preferences={{ ubuntu_vm_full_upgrade_apply_pin.path }}", -s, full-upgrade]
+  register: ubuntu_vm_full_upgrade_apply_sim
+  changed_when: false
+
+- name: Require no excluded Remv or version-changing Inst before applying
+  ansible.builtin.assert:
+    that:
+      - ubuntu_vm_full_upgrade_apply_sim.stdout | regex_findall('(?m)^Remv (\\S+)') | intersect(ubuntu_vm_full_upgrade_weekly_packages) | length == 0
+      - item.0 not in ubuntu_vm_full_upgrade_weekly_packages or (item.1 == item.2 and item.1 | length > 0)
+    fail_msg: "月次の版固定で対象製品が残りました: {{ item }}。apt設定と現在版を調べてください。"
+  loop: "{{ ubuntu_vm_full_upgrade_apply_sim.stdout | regex_findall('(?m)^Inst (\\S+)(?: \\[([^\\]]*)\\])?(?: \\(([^ )]+))?') + [['', '', '']] }}"

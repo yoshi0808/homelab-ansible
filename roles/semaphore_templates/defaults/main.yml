@@ -1196,7 +1196,7 @@ semaphore_schedules_report_dir: >-
 
 # Automatic reconcile is intentionally capped; explicit -e overrides are
 # available for a reviewed batch. Update cap is combined across templates+schedules.
-# このcommitに限る。テンプレート4件の反映を確かめたら、別commitで2へ戻す（11.13）。
+# 通常の値は4。誤った新規作成を食い止めるための上限（計画11.15）。
 semaphore_reconcile_max_creates: 4
 semaphore_reconcile_max_updates: 4
 # Reviewed, stable identity baseline for unmanaged Semaphore templates. The

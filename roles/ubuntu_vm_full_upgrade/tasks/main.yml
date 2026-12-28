@@ -151,14 +151,26 @@
     - name: Deploy full-upgrade simulation script
       ansible.builtin.copy:
         src: ubuntu-full-upgrade-simulate.sh
-        dest: /usr/local/sbin/ubuntu-full-upgrade-simulate.sh
+        dest: "{{ ubuntu_vm_full_upgrade_simulator }}"
         owner: root
         group: root
         mode: "0750"
 
+    - name: Deploy run-local preferences helper
+      ansible.builtin.copy:
+        src: ubuntu-full-upgrade-pin.py
+        dest: "{{ ubuntu_vm_full_upgrade_pin_helper }}"
+        owner: root
+        group: root
+        mode: '0750'
+      when: inventory_hostname == 'monnie'
+
     - name: Run full-upgrade simulation (apt-get update + check + -s full-upgrade; collection only)
       ansible.builtin.command:
-        cmd: /usr/local/sbin/ubuntu-full-upgrade-simulate.sh
+        argv: "{{ [ubuntu_vm_full_upgrade_simulator] + (ubuntu_vm_full_upgrade_weekly_packages if inventory_hostname == 'monnie' else []) }}"
+      environment:
+        UBUNTU_PIN_PREFERENCES: "{{ ubuntu_vm_full_upgrade_preferences }}"
+        UBUNTU_PIN_HELPER: "{{ ubuntu_vm_full_upgrade_pin_helper }}"
       register: ubuntu_vm_full_upgrade_sim_raw
       changed_when: false
 
@@ -279,6 +291,9 @@
           {% endif %}
           {% endfor %}
 
+    - name: Add weekly-managed version rows to the shared notification block
+      ansible.builtin.include_tasks: weekly_notice.yml
+
     - name: Ensure report directory exists
       ansible.builtin.file:
         path: "{{ ubuntu_vm_full_upgrade_report_dir }}"
@@ -298,6 +313,7 @@
             'inst': ubuntu_vm_full_upgrade_sim.simulation.inst,
             'remv': ubuntu_vm_full_upgrade_sim.simulation.remv,
             'inst_detail': ubuntu_vm_full_upgrade_sim.simulation.inst_detail,
+            'weekly_handled': ubuntu_vm_full_upgrade_sim.simulation.weekly_handled,
             'remv_detail': ubuntu_vm_full_upgrade_sim.simulation.remv_detail,
             'phased_detail': ubuntu_vm_full_upgrade_sim.simulation.phased_detail,
             'hold': ubuntu_vm_full_upgrade_sim.simulation.hold,

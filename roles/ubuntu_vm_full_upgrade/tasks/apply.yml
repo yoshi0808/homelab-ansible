@@ -122,9 +122,30 @@
     # now that there are enough moving parts (two duration vars) to make that
     # worth the extra clarity, even though apt option/package tokens here never
     # contain whitespace.
+    - name: Prepare and validate monthly version pins
+      when: inventory_hostname == 'monnie'
+      block:
+        - name: Prepare fresh pinned simulation
+          ansible.builtin.include_tasks: prepare_pin.yml
+      rescue:
+        - name: Notify rejected monthly version changes
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../roles/common_slack/tasks/notify.yml"
+          vars:
+            slack_channel: patches
+            slack_status: error
+            slack_title: "[ubuntu_vm_full_upgrade] monthly pin validation failed"
+            slack_message: 月次の版固定を確認できないため適用しません。apt設定・対象製品の現在版・simulationを調べてください。
+        - name: Stop before apt full-upgrade
+          ansible.builtin.fail:
+            msg: Monthly version pin preparation or simulation failed.
+
     - name: Run apt full-upgrade
       ansible.builtin.command:
-        argv:
+        argv: >-
+          {{ ubuntu_vm_full_upgrade_apt_argv +
+             (['-o', 'Dir::Etc::Preferences=' ~ ubuntu_vm_full_upgrade_apply_pin.path] if inventory_hostname == 'monnie' else []) }}
+      vars:
+        ubuntu_vm_full_upgrade_apt_argv:
           # setsid -w: 端末を外し、timeout を既定の(プロセスグループへ signal を
           # 送る)モードのまま使うための包み。become で pty が割り当てられる本
           # playbook では、timeout が作る新しいプロセスグループが前景ではないため、
@@ -239,6 +260,12 @@
       when: ubuntu_vm_full_upgrade_apply_result.rc not in [0, 124, 137]
 
   always:
+    - name: Remove per-apply pins even when apt timed out or preparation failed
+      ansible.builtin.file:
+        path: "{{ ubuntu_vm_full_upgrade_pin_dir.path }}"
+        state: absent
+      when: inventory_hostname == 'monnie' and ubuntu_vm_full_upgrade_pin_dir.path | default('') | length > 0
+
     - name: Release shared monitoring package lock before reboot judgement
       ansible.builtin.file:
         path: "{{ ubuntu_vm_full_upgrade_monnie_package_lock_dir }}"

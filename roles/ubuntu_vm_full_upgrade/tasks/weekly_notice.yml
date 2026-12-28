@@ -1,0 +1,16 @@
+---
+- name: Render separate weekly-managed candidates without adding to monthly counts
+  ansible.builtin.set_fact:
+    ubuntu_vm_full_upgrade_weekly_notice_block: "{{ ubuntu_vm_full_upgrade_weekly_notice | default('', true) | trim }}"
+  vars:
+    ubuntu_vm_full_upgrade_weekly_notice: |
+      {% for row in ubuntu_vm_full_upgrade_weekly_handled | default([]) %}
+      {{ row.name }} {{ row.old }} → {{ row.new }}（月次では版を変えない。週次のjob、または承認のあとの単製品のjobで扱う）
+      {% endfor %}
+
+- name: Append weekly-managed rows to inspect notification
+  ansible.builtin.set_fact:
+    ubuntu_vm_full_upgrade_product_impact_block: |-
+      {{ ubuntu_vm_full_upgrade_product_impact_block }}
+      {{ ubuntu_vm_full_upgrade_weekly_notice_block }}
+  when: ubuntu_vm_full_upgrade_weekly_notice_block | length > 0

@@ -98,7 +98,7 @@ ubuntu_vm_full_upgrade_products:
     - label: "FreeRADIUS/WPA3認証基盤"
       patterns: "{{ ubuntu_vm_full_upgrade_important_per_node.authy }}"
   monnie:
-    - label: "Prometheus/Grafana/Loki/unpoller監視基盤"
+    - label: "監視基盤（apt4製品の候補は別記）"
       patterns: "{{ ubuntu_vm_full_upgrade_important_per_node.monnie }}"
   ansy:
     - label: "Ansible開発環境"
@@ -275,3 +275,9 @@ ubuntu_vm_full_upgrade_quory_postcheck_webhook_conf: /etc/ubuntu-vm-full-upgrade
 
 # Shared with monnie_package_update; mkdir ownership spans apt, not reboot.
 ubuntu_vm_full_upgrade_monnie_package_lock_dir: /run/lock/monnie-package-mutation.lock
+
+# Exact package names, separate from important-component regexes.
+ubuntu_vm_full_upgrade_weekly_packages: [grafana, loki, alloy, unpoller]
+ubuntu_vm_full_upgrade_pin_helper: /usr/local/sbin/ubuntu-full-upgrade-pin.py
+ubuntu_vm_full_upgrade_simulator: /usr/local/sbin/ubuntu-full-upgrade-simulate.sh
+ubuntu_vm_full_upgrade_preferences: /etc/apt/preferences

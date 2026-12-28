@@ -23,6 +23,7 @@
     ubuntu_vm_full_upgrade_major_remove_threshold: 30
     ubuntu_vm_full_upgrade_expected_codename: noble
     ubuntu_vm_full_upgrade_nonapt_results: []
+    ubuntu_vm_full_upgrade_weekly_packages: []
     status_fixtures:
       - id: a
         description: important remove without successor plus MAJOR

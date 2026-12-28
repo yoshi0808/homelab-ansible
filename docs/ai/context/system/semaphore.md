@@ -51,7 +51,7 @@ quory 側の鍵を、ansy と同じ判断で消してはならない義務の正
 
 ## OperatorがUbuntu月次applyを起動するトークン(2026-12-12)
 
-**quoryのOperatorは、Ubuntu月次applyを1台分だけ起動するwrapperからjobを起動する**(ADR-018、`ubuntu_vm_patch_policy.md` UV-095)。Operatorが起動できるほかのjobは、下の節(ADR-019 / 020 / 021)にある。wrapperと手順の正本はquory側のoperator-runtimeにある。
+**quoryのOperatorは、Ubuntu月次applyを1台分だけ起動するwrapperからjobを起動する**(ADR-018、`ubuntu_vm_patch_policy.md` UV-095)。Operatorが起動できるほかのjobは、下の節(ADR-019 / 020 / 021 / 022 / 023)にある。wrapperと手順の正本はquory側のoperator-runtimeにある。
 
 - トークンは専用のSemaphoreユーザー `semaphore-ubuntu-apply` のもので、project `homelab-ansible` でのroleは `task_runner`(jobを起動できる最小のrole)。読み取り用のguestトークン(上の節、Operatorの`~/.semaphore/api`)とは別に発行し、別に失効できる。
 - **Semaphoreのroleはテンプレート単位に絞れない。** 起動できる範囲を1テンプレート・1台に絞っているのはwrapperであり、トークンそのものはproject内の任意のテンプレートを起動できる。トークンをほかの用途へ流用しない。
@@ -63,7 +63,7 @@ ADR-019。wrapper `bin/semaphore-initramfs-reboot`(operator-runtime)がテンプ
 
 ## OperatorがSemaphoreの週次版上げと手動ロールバックを起動するトークン(2026-12-27)
 
-ADR-021。operator-runtimeの専用wrapperが、テンプレート `UN-SAFE: Semaphore upgrade weekly` と `UN-SAFE: Semaphore rollback (rollback)` だけを、決まった値で起動する。トークンは専用ユーザーの `task_runner` のもので、ほかの3つ(Ubuntu月次apply / initramfs / SAFE・SEMI-SAFE)のトークンとも、guestトークンとも別に発行・失効する。roleがテンプレート単位に絞れないこと、ほかの用途へ流用しないことは上の節と同じ。
+ADR-021。operator-runtimeの専用wrapperが、テンプレート `UN-SAFE: Semaphore upgrade weekly` と `UN-SAFE: Semaphore rollback (rollback)` だけを、決まった値で起動する。トークンは専用ユーザーの `task_runner` のもので、ほかのwrapper用のトークンとも、guestトークンとも別に発行・失効する。roleがテンプレート単位に絞れないこと、ほかの用途へ流用しないことは上の節と同じ。
 
 週次版上げが毎回作って消す試験用のトークン(専用ユーザー `semaphore-upgrade-smoke`、TTL 1h)は、これとは別物である。
 
@@ -75,6 +75,10 @@ ADR-022。テンプレート `UN-SAFE: Semaphore operator token`(`playbooks/sema
 - 失効は専用ユーザーの削除で行う。ユーザーを消すと、そのユーザーのトークンも効かなくなる(2026-12-27、ansyで確認)。
 - 最初の1回はYoshinobuがSemaphoreで押す。2回目からは、承認のあとでOperatorがwrapperで起動する。`operator-token` が使えなくなったときも、Yoshinobuが押す。
 - 作るトークンは、どれもproject内の任意のテンプレートを起動できる(roleがテンプレート単位に絞れないことは上の節と同じ)。種類ごとに1つのwrapperだけが使い、ほかの用途へ流用しない。
+
+## Operatorがmonnieの監視製品の版上げと週次ジョブを起動するトークン(2026-12-28)
+
+ADR-023。operator-runtimeの専用wrapperが、週次ジョブ、単製品の版上げと戻し、Prometheusの版上げと戻しの5つのテンプレートだけを、決まった値で起動する。トークンは専用ユーザーの `task_runner` のもので、ADR-022のジョブで発行する。そのための種類 `monitoring-update` は、roleのdefaultsへ足してから使う。トークンはほかのwrapper用のトークンとも、guestトークンとも別に失効する。roleがテンプレート単位に絞れないこと、ほかの用途へ流用しないことは上の節と同じ。
 
 ## OperatorがSAFE / SEMI-SAFEのテンプレートを起動・再実行・停止するトークン(2026-12-22)
 

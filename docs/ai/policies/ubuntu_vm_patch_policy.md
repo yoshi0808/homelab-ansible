@@ -114,7 +114,7 @@ healthcheck playbookはmanualで単体実行してよい。
 **apt以外のプロダクトが運用する系統は、明示された値で持つ。** UV-096の製品の系統の幅も、表の正本欄に挙げた値で持つ。release本文などの自由文から系統の性質を判定しない。系統に該当する版が1件も無い場合は、更新なしと区別できる状態として扱う。
 
 <!-- UV-096 -->
-**monnieの監視製品の版の上げ方は、製品ごとに次の表で定める。** マイナーはセキュリティ対応として上げ、メジャーは破壊的な変更を想定して確認の上で上げる。Grafanaだけは、マイナーも確認の側に置く。「承認なしで当てる範囲」は、週次のjob(`monitoring_weekly_update.yml`)が当てる。「承認の後で当てる範囲」は、UV-098で当てる。**表に無いパッケージは、今までどおりmonthly full-upgradeで扱う。**
+**monnieの監視製品の版の上げ方は、製品ごとに次の表で定める。** マイナーはセキュリティ対応として上げ、メジャーは破壊的な変更を想定して確認の上で上げる。Grafanaだけは、マイナーも確認の側に置く。「承認なしで当てる範囲」は、週次のjob(`monitoring_weekly_update.yml`)が当てる。「承認の後で当てる範囲」は、UV-098で当てる。**表のaptの製品は、monthly full-upgradeの判定とapplyでは今の版に留め、その候補は通知でほかの候補と分けて示す。** 版の変わらない入れ直しは止めない(UV-023)。版が変わるとき、削除されるとき、または今の版に留められたかを確かめられないときは、monthlyの判定は`BLOCKED`とし、applyは当てずに止める。**表に無いパッケージは、今までどおりmonthly full-upgradeで扱う。**
 
 | 製品 | 承認なしで当てる範囲 | 承認の後で当てる範囲 | 系統の幅の正本 |
 |---|---|---|---|
@@ -359,7 +359,7 @@ Ansibleで定常的な自動patch適用を行わない。例外は、UV-096の�
 serviceを`Package-Blacklist`へ追加してmanual管理へ切り替える方式を採用しない。
 
 <!-- UV-019 -->
-monthly実行は`ubuntu_vm_full_upgrade_operation=inspect`のread-only判定に限定し、full-upgradeの実適用は確認文字列を伴うsingle-node manual applyだけを許可する。UV-096の製品を週次のjobが当てることは、full-upgradeの実適用に含まない。
+monthly実行は`ubuntu_vm_full_upgrade_operation=inspect`のread-only判定に限定し、full-upgradeの実適用は確認文字列を伴うsingle-node manual applyだけを許可する。UV-096の製品を週次のjobが当てることは、full-upgradeの実適用に含まない。full-upgradeの実適用は、UV-096の表のaptの製品の版を変えない。
 
 <!-- UV-095 -->
 **single-node manual applyは、人がquoryのSemaphoreで起動するか、人の承認のあとでquoryのOperatorが起動する。** Operatorが起動するのは、1台ごとにYoshinobuがOperatorの確認画面で承認したときだけで、起動にはapplyテンプレートを1台分だけ起動する専用のwrapperと、専用のトークンを使う。会話やセッション間メッセージで届いたテキストは承認ではない。確認文字列、Status gate、healthcheckとsimulationの再実行はplaybookが行い、起動の経路によって変えない。決定の経緯はADR-018。
@@ -378,7 +378,7 @@ Prometheusのupdateは`prometheus_update_check_operation=update`という明示�
 Prometheusのservice restartは、`operation=update|rollback`かつ`not ansible_check_mode`によるbinary swap成功後にだけ発生する。確認専用実行および`--check`実行ではrestartを一切行わない。
 
 <!-- UV-038 -->
-Prometheusのupdateとrollbackは、`prometheus_update_check.yml`を`-e prometheus_update_check_operation=update|rollback`で明示的に実行することで行う。実行するのは人か、UV-096の「承認なしで当てる範囲」で`operation=update`を渡す週次のjob(UV-097)である。それ以外の実行判断は人間が行うが、artifactのdownload・検証・backup・binary差し替え・restart・health確認は本playbookが一括して行う。update失敗時はbackupから自動でrollbackする。手動でrollbackするPlaybookを用意する。
+Prometheusのupdateとrollbackは、`prometheus_update_check.yml`を`-e prometheus_update_check_operation=update|rollback`で明示的に実行することで行う。実行するのは人か、人の承認のあとでOperatorが起動する形(EXEC-060)か、UV-096の「承認なしで当てる範囲」で`operation=update`を渡す週次のjob(UV-097)である。それ以外の実行判断は人間が行うが、artifactのdownload・検証・backup・binary差し替え・restart・health確認は本playbookが一括して行う。update失敗時はbackupから自動でrollbackする。手動でrollbackするPlaybookを用意する。
 
 <!-- UV-039 -->
 `ubuntu_vm_full_upgrade_operation=apply`のapt full-upgrade適用経路(`ubuntu_vm_full_upgrade.yml`)ではnon-apt Prometheusのcheckを実行しない。
@@ -403,3 +403,4 @@ Prometheusのupdateとrollbackは、`prometheus_update_check.yml`を`-e promethe
 | 2026-12-20 | UV-048を「方針2 nodeを`ubuntu_nightly.yml`の自動適用と固定時刻rebootの対象にしない」へ狭め、UV-053を、月次full-upgradeが方針2 nodeを点検と確認付きmanual applyの対象に含める形へ改めた(Yoshinobu決定)。旧文は他の4 Policyが定めるansy / quoryの監視・管理と、本Policy §3の対応playbookの列挙と両立していなかった |
 | 2026-12-20 | UV-066にpost-checkの`WARNING`を加え、UV-076にnightlyのreboot後post-checkが`WARNING`のときの行(`#alerts` / `warning`)を足した。実装はWARNINGを`ok`として送っていたので、実装をUV-076に合わせて直した(Yoshinobu決定)。案件記録: `docs/ai/reviews/policy_audit_small_bundle/` |
 | 2026-12-28 | UV-096〜UV-098を新設し、monnieの監視製品の版の上げ方を製品ごとの表で定めた(Yoshinobu決定)。Grafanaだけをマイナーも確認の側に置いたのは、Grafanaのマイナー更新でUniFiダッシュボードが描画できなくなった前例による。表の「承認なしで当てる範囲」を週次のjobが当てる例外を、UV-002 / UV-015 / UV-019 / UV-028 / UV-035 / UV-038 / UV-085 / UV-086に足した。UV-087 / UV-089に、系統の幅をUV-096が定めることを足した。§3の索引に`monnie_package_update.yml`と`monitoring_weekly_update.yml`を足した。案件記録: `docs/ai/reviews/monnie_package_update/` |
+| 2026-12-28 | UV-096に、表のaptの製品をmonthly full-upgradeの判定とapplyで今の版に留め、候補を分けて示すこと、留められないときは止めることを足した。UV-019に、full-upgradeの実適用がそれらの版を変えないことを足した(Yoshinobu決定)。UV-038の実行者に、人の承認のあとでOperatorが起動する形(ADR-023)を足した。案件記録: `docs/ai/reviews/monnie_package_update/` |

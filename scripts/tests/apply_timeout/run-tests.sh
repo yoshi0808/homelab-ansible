@@ -46,6 +46,11 @@ def walk(tasks):
 for t in walk(tasks):
     if isinstance(t, dict) and t.get("name") == "Run apt full-upgrade":
         argv = t["ansible.builtin.command"]["argv"]
+        if isinstance(argv, str):
+            # The literal base still owns the production wrapper; appended pins are after apt-get.
+            if not argv.strip().startswith("{{ ubuntu_vm_full_upgrade_apt_argv +"):
+                sys.exit("unrecognized wrapper expression")
+            argv = t["vars"]["ubuntu_vm_full_upgrade_apt_argv"]
         break
 else:
     sys.exit("apply.yml に 'Run apt full-upgrade' が見つからない")

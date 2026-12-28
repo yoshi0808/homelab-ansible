@@ -132,10 +132,10 @@
 **quory側の本番実行は、テンプレートのclassで扱いが分かれる**(ADR-020)。
 
 - **SAFE / SEMI-SAFE**: quoryのOperatorが承認なしで起動・再実行・停止し、事後にチャットで報告する。再実行は同じテンプレート・同じ変数での新しいタスクとして行い、承認なしの再実行は失敗1件につき1回までとする。
-- **UN-SAFE**: Operatorが起動してよいのは、ADRで1つずつ足したもの(ADR-018のUbuntu月次apply、ADR-019のinitramfsの作り直しと再起動、ADR-021のSemaphoreの週次版上げと手動ロールバック、ADR-022のwrapper用トークンを作るジョブ)だけである。Operatorの確認画面でのYoshinobuの承認を根拠に、専用のwrapperで起動する(ADR-018 / 019は1台ずつ)。ADR-018 / 019のjobの停止も確認画面を通す。ADR-021 / 022のjobは停止しない。
+- **UN-SAFE**: Operatorが起動してよいのは、ADRで1つずつ足したもの(ADR-018のUbuntu月次apply、ADR-019のinitramfsの作り直しと再起動、ADR-021のSemaphoreの週次版上げと手動ロールバック、ADR-022のwrapper用トークンを作るジョブ、ADR-023のmonnieの監視製品の週次ジョブ・単製品の版上げと戻し・Prometheusの版上げと戻し)だけである。Operatorの確認画面でのYoshinobuの承認を根拠に、専用のwrapperで起動する(ADR-018 / 019は1台ずつ)。ADR-018 / 019のjobの停止も確認画面を通す。ADR-021 / 022 / 023のjobは停止しない。
 - **scheduleでの起動**: カタログに載せたscheduleは、classを問わずSemaphoreが起動する。**UN-SAFEのテンプレートにscheduleを付けるのは、Yoshinobuが決めたときだけとする**(Proxmoxの週次パッチ、monnieの監視製品の週次更新 `ubuntu_vm_patch_policy.md` UV-096 / UV-097)。scheduleを足すときは、カタログのcommit / pushで行う。
 - **カタログの反映**: `Semaphore templates setup`(reconcile)もSAFE / SEMI-SAFEと同じく、Operatorが承認なしで流す。承認はカタログのcommit / pushと、分類を決めるとき(EXEC-062)に済んでいる。
-- **Operatorが扱わないもの**: Semaphoreのupgrade / rollback(ADR-021で足した週次版上げと手動ロールバックを除く)、Proxmoxのpatch apply / evacuate / restore、Recovery系のmanual layer、Prometheusのupdate / rollback、SANDBOX、scheduleの変更(Operatorが自分の判断でscheduleを書き換えること。承認済みのカタログを反映することは含まない)。これらと、ADRで足していないUN-SAFEは、YoshinobuがSemaphoreで押す。
+- **Operatorが扱わないもの**: Semaphoreのupgrade / rollback(ADR-021で足した週次版上げと手動ロールバックを除く)、Proxmoxのpatch apply / evacuate / restore、Recovery系のmanual layer、Prometheusのupdate / rollback(ADR-023で足したものを除く)、SANDBOX、scheduleの変更(Operatorが自分の判断でscheduleを書き換えること。承認済みのカタログを反映することは含まない)。これらと、ADRで足していないUN-SAFEは、YoshinobuがSemaphoreで押す。
 - **Operatorはansibleを直接実行しない。** 起動はSemaphoreのテンプレート経由だけで行う。
 
 <!-- EXEC-061 -->
@@ -165,6 +165,7 @@
 
 | 版 | 日付 | 内容 |
 |---|---|---|
+| v1.18 | 2026-12-28 | EXEC-060のUN-SAFEの例外へ、monnieの監視製品の週次ジョブ(手動実行)、単製品の版上げと戻し、Prometheusの版上げと戻しを足した(Yoshinobu決定、ADR-023)。Operatorが確認画面での承認のあとで専用wrapperから起動する。jobは停止しない。「Operatorが扱わないもの」のPrometheusのupdate / rollbackから、ADR-023で足したものを除いた。EXEC番号の新設・退番はない。 |
 | v1.17 | 2026-12-28 | EXEC-060に「scheduleでの起動」を足した。カタログのscheduleはclassを問わずSemaphoreが起動し、UN-SAFEのテンプレートにscheduleを付けるのはYoshinobuが決めたときだけとした(Yoshinobu決定、monnieの監視製品の週次更新)。既にあったProxmoxの週次パッチの扱いを明文化したもので、Operatorが起動してよいものの範囲は変えていない。EXEC番号の新設・退番はない。 |
 | v1.15 | 2026-12-27 | EXEC-060のUN-SAFEの例外へ、Semaphoreの週次版上げ(`Semaphore upgrade weekly`)と手動ロールバック(`Semaphore rollback`)を足した(Yoshinobu決定、ADR-021)。Operatorが確認画面での承認のあとで専用wrapperから起動する。jobを停止しないことは、Coordinatorの案をYoshinobuが文面の承認で決めた。「Operatorが扱わないもの」のSemaphoreのupgrade / rollbackから、この2つを除いた。任意の版を指定する手動の版上げは引き続き扱わない。EXEC番号の新設・退番はない。 |
 | v1.16 | 2026-12-27 | EXEC-060のUN-SAFEの例外へ、Operatorのwrapper用トークンを作るジョブ(`Semaphore operator token`)を足した(Yoshinobu決定、ADR-022)。Operatorが確認画面での承認のあとで専用wrapperから起動する。最初の1回と、このジョブ自身のトークンが使えなくなったときは、YoshinobuがSemaphoreで押す。これはEXEC-053の例外で、Yoshinobuが決めた。jobを停止しないことは、Coordinatorの案をYoshinobuが文面の承認で決めた。EXEC番号の新設・退番はない。 |

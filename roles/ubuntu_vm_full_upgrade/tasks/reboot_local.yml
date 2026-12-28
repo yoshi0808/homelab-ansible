@@ -71,6 +71,9 @@
           [ubuntu_vm_full_upgrade] apply {{ 'CRITICAL' if ubuntu_vm_full_upgrade_postreboot_criticals | length > 0 else 'OK' }} - {{ inventory_hostname }}
         slack_message: |
           {{ ubuntu_vm_full_upgrade_conffile_notice }}
+          {% if ubuntu_vm_full_upgrade_weekly_notice_block | default('') | length > 0 %}
+          {{ ubuntu_vm_full_upgrade_weekly_notice_block }}
+          {% endif %}
           Host: {{ inventory_hostname }}
           full-upgrade 実施完了。
           reboot: {{ '実施' if ubuntu_vm_full_upgrade_reboot_required else '不要' }}
