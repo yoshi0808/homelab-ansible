@@ -36,7 +36,14 @@ extract() {  # extract <apply.yml のパス> ; 成功時のみ JSON を stdout �
 import sys, yaml, json, re
 path, limit, kill_after = sys.argv[1], sys.argv[2], sys.argv[3]
 tasks = yaml.safe_load(open(path, encoding="utf-8"))
-for t in tasks:
+def walk(tasks):
+    for task in tasks:
+        if isinstance(task, dict):
+            yield task
+            for branch in ('block', 'rescue', 'always'):
+                yield from walk(task.get(branch, []))
+
+for t in walk(tasks):
     if isinstance(t, dict) and t.get("name") == "Run apt full-upgrade":
         argv = t["ansible.builtin.command"]["argv"]
         break

@@ -1,0 +1,33 @@
+---
+# tester-gate: check-mode-native — --checkでは索引更新・mute・lock・退避・apt適用・再起動・状態保存を行わず、収集とsimulation/rollback対象表示だけ実行する。変更blockはnot ansible_check_modeで抑止。
+# Draft: plan §9.1のPolicy整合・人の決定が済むまでcommit/本番登録しない。
+- name: Verify monnie package update execution host
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Require explicit operation and product
+      ansible.builtin.assert:
+        that:
+          - monnie_package_update_operation | default('') in ['inspect', 'update', 'rollback']
+          - monnie_package_update_product | default('') | length > 0
+        quiet: true
+      tags: [always]
+    - name: Collect controller hostname
+      ansible.builtin.setup:
+        gather_subset: [min]
+      tags: [always]
+    - name: Require quory controller
+      ansible.builtin.assert:
+        that: ansible_facts.hostname == 'quory'
+        fail_msg: Run this playbook only from quory.
+      tags: [always]
+
+- name: Inspect or manually update one monitoring package
+  hosts: monnie
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Run monnie package update
+      ansible.builtin.import_role:
+        name: monnie_package_update

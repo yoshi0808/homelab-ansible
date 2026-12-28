@@ -1,0 +1,156 @@
+---
+- name: Validate original package and database generation before rollback changes
+  ansible.builtin.include_tasks: rollback_preflight.yml
+
+- name: Audit dpkg before any restore attempt
+  ansible.builtin.include_tasks: audit.yml
+
+- name: Observe held packages before a manual or automatic restore
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_timeout }}"
+      - "--kill-after={{ monnie_package_update_kill_after_seconds }}"
+      - "{{ monnie_package_update_observe_timeout_seconds }}"
+      - "{{ monnie_package_update_apt_mark }}"
+      - showhold
+  register: monnie_package_update_restore_holds
+  changed_when: false
+
+- name: Refuse to restore a held package
+  ansible.builtin.assert:
+    that: monnie_package_update_spec.package not in monnie_package_update_restore_holds.stdout_lines
+    fail_msg: Selected package is held; resolve the hold before stopping services.
+
+- name: Identify reversible pre-rollback snapshot
+  ansible.builtin.set_fact:
+    monnie_package_update_reverse_dir: "{{ monnie_package_update_state.backup_dir }}/before-rollback-{{ lookup('pipe', 'cat /proc/sys/kernel/random/uuid') }}"
+
+- name: Record before and after versions for manual restore reporting
+  ansible.builtin.set_fact:
+    monnie_package_update_current: "{{ monnie_package_update_before_restore.stdout | trim }}"
+    monnie_package_update_target: "{{ monnie_package_update_state.previous_version }}"
+  when: monnie_package_update_operation == 'rollback'
+
+- name: Try preserving the current package without blocking recovery
+  block:
+    - name: Preserve currently installed deb when still available
+      ansible.builtin.include_tasks: download.yml
+      vars:
+        monnie_package_update_download_dir: "{{ monnie_package_update_reverse_dir }}"
+        monnie_package_update_download_version: "{{ monnie_package_update_before_restore.stdout | trim }}"
+  rescue:
+    - name: Warn that current deb is unavailable and continue with the original backup
+      ansible.builtin.set_fact:
+        monnie_package_update_diagnostic: >-
+          {{ monnie_package_update_diagnostic }} Warning: current deb download failed; rollback continues from the saved original deb.
+
+- name: Simulate local archive restore and refuse collateral package changes
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_timeout }}"
+      - "--kill-after={{ monnie_package_update_kill_after_seconds }}"
+      - "{{ monnie_package_update_observe_timeout_seconds }}"
+      - "{{ monnie_package_update_apt_get }}"
+      - -s
+      - install
+      - --allow-downgrades
+      - --no-install-recommends
+      - "{{ monnie_package_update_state.deb_path }}"
+  register: monnie_package_update_restore_simulation
+  changed_when: false
+
+- name: Require a single package restore and no removals
+  ansible.builtin.assert:
+    that:
+      - >-
+        monnie_package_update_restore_simulation.stdout | regex_findall('(?m)^Inst ([^ :]+)(?::[^ ]+)? ')
+        in ([[monnie_package_update_spec.package], []]
+            if monnie_package_update_before_restore.stdout | trim == monnie_package_update_state.previous_version
+            else [[monnie_package_update_spec.package]])
+      - monnie_package_update_restore_simulation.stdout | regex_findall('(?m)^Remv ') | length == 0
+      - >-
+        monnie_package_update_restore_simulation.stdout | regex_findall('(?m)^Conf ([^ :]+)(?::[^ ]+)? ') |
+        difference([monnie_package_update_spec.package]) | length == 0
+
+- name: Record rollback started
+  ansible.builtin.include_tasks: state.yml
+  vars:
+    monnie_package_update_phase: rollback_started
+
+- name: Preserve current DB and restore the previous package and DB
+  block:
+    - name: Stop Grafana and confirm inactive before downgrade
+      ansible.builtin.include_tasks: service.yml
+      vars:
+        monnie_package_update_service_action: stop
+      when: monnie_package_update_product == 'grafana'
+
+    - name: Preserve current database before writing back the original
+      ansible.builtin.include_tasks: copy_db.yml
+      vars:
+        monnie_package_update_db_source: "{{ monnie_package_update_grafana_db }}"
+        monnie_package_update_db_destination: "{{ monnie_package_update_reverse_dir }}/grafana.db"
+      when: monnie_package_update_product == 'grafana'
+
+  rescue:
+    - name: Restart Grafana when rollback preparation failed before apt
+      ansible.builtin.include_tasks: service.yml
+      vars:
+        monnie_package_update_service_action: start
+      when: monnie_package_update_product == 'grafana'
+    - name: Stop rollback after pre-apt failure
+      ansible.builtin.fail:
+        msg: Rollback preparation failed; original package was not overlaid.
+
+- name: Restore package with the same bounded noninteractive apt contract
+  ansible.builtin.include_tasks: install.yml
+  vars:
+    monnie_package_update_restoring: true
+    monnie_package_update_install_source: "{{ monnie_package_update_state.deb_path }}"
+
+# Maintainer scripts may have started Grafana during the package downgrade.
+- name: Confirm Grafana is stopped again after maintainer scripts before DB restore
+  ansible.builtin.include_tasks: service.yml
+  vars:
+    monnie_package_update_service_action: stop
+  when: monnie_package_update_product == 'grafana'
+
+- name: Restore the original stopped database
+  ansible.builtin.include_tasks: copy_db.yml
+  vars:
+    monnie_package_update_db_source: "{{ monnie_package_update_state.db_path }}"
+    monnie_package_update_db_destination: "{{ monnie_package_update_grafana_db }}"
+  when: monnie_package_update_product == 'grafana'
+
+- name: Record rollback verification window
+  ansible.builtin.command:
+    argv: ["{{ monnie_package_update_date }}", '+%s']
+  register: monnie_package_update_host_clock
+  changed_when: false
+
+- name: Retain target host epoch for journal and Loki queries
+  ansible.builtin.set_fact:
+    monnie_package_update_health_epoch: "{{ monnie_package_update_host_clock.stdout | trim }}"
+
+- name: Restart and confirm restored service
+  ansible.builtin.include_tasks: service.yml
+  vars:
+    monnie_package_update_service_action: restart
+
+- name: Verify the old version and product behavior
+  ansible.builtin.include_tasks: health.yml
+  vars:
+    monnie_package_update_expected_version: "{{ monnie_package_update_state.previous_version }}"
+
+- name: Persist successful rollback
+  ansible.builtin.include_tasks: state.yml
+  vars:
+    monnie_package_update_phase: rolled_back
+
+- name: Record successful restore outcome
+  ansible.builtin.set_fact:
+    monnie_package_update_outcome: rolled_back
+    monnie_package_update_current_rollback_verified: true
+
+- name: Retain only the last update transaction
+  ansible.builtin.include_tasks: prune.yml

@@ -1,0 +1,101 @@
+---
+# tester-gate: check-mode-native — --checkではqueryと前提の観測だけ行い、製品のlock・更新・復帰は抑止。最後のlocalhost playで必ずまとめる。
+- name: Initialize weekly monitoring update on quory
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Load weekly and single product defaults
+      ansible.builtin.import_role:
+        name: monnie_package_update
+        tasks_from: weekly_defaults
+    - name: Retain defaults across all three localhost plays
+      ansible.builtin.include_vars: ../roles/monnie_package_update/defaults/main.yml
+    - name: Initialize summary before any remote contact
+      ansible.builtin.set_fact:
+        monnie_package_update_weekly_results: []
+        monnie_package_update_weekly_stop: true
+        monnie_package_update_weekly_reason: 前提未確認
+    - name: Validate controller and preconditions
+      block:
+        - name: Reject named versions in the weekly update path
+          ansible.builtin.assert:
+            that:
+              - monnie_package_update_version | length == 0
+              - prometheus_target_version | default('') | length == 0
+              - prometheus_update_check_target_version | default('') | length == 0
+        - name: Read controller hostname
+          ansible.builtin.command:
+            argv: ["{{ monnie_package_update_weekly_update_hostname }}", -s]
+          changed_when: false
+          check_mode: false
+          register: monnie_package_update_weekly_controller
+        - name: Require quory
+          ansible.builtin.assert:
+            that: monnie_package_update_weekly_controller.stdout | trim == 'quory'
+        - name: Check conflicting Semaphore activity
+          ansible.builtin.include_tasks: ../roles/monnie_package_update/tasks/weekly_query.yml
+        - name: Require all five services active before updating anything
+          ansible.builtin.command:
+            argv: ["{{ monnie_package_update_systemctl }}", is-active, "{{ item }}"]
+          loop: "{{ monnie_package_update_products.values() | map(attribute='unit') | list + ['prometheus'] }}"
+          delegate_to: monnie
+          become: true
+          changed_when: false
+          check_mode: false
+          ignore_unreachable: true
+          register: monnie_package_update_weekly_services
+        - name: Confirm every service observation succeeded
+          ansible.builtin.assert:
+            that:
+              - monnie_package_update_weekly_services.results | selectattr('rc', 'defined') | selectattr('rc', 'equalto', 0) | list | length == 5
+              - monnie_package_update_weekly_services.results | map(attribute='stdout', default='') | unique | list == ['active']
+        - name: Permit sequential processing
+          ansible.builtin.set_fact:
+            monnie_package_update_weekly_stop: false
+            monnie_package_update_weekly_reason: ""
+      rescue:
+        - name: Retain precondition skip decision
+          ansible.builtin.set_fact:
+            monnie_package_update_weekly_reason: "前提確認が通らないため全製品を見送りました。"
+
+- name: Process monitoring products sequentially
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Process each product and confirm lock release
+      ansible.builtin.include_tasks: ../roles/monnie_package_update/tasks/weekly_product.yml
+      loop: "{{ monnie_package_update_weekly_update_products }}"
+      loop_control:
+        loop_var: monnie_package_update_weekly_product
+
+- name: Summarize monitoring update even when monnie is unreachable
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Send one weekly summary
+      ansible.builtin.include_tasks: "{{ monnie_package_update_weekly_update_notify_tasks }}"
+      vars:
+        slack_channel: patches
+        slack_status: >-
+          {{ 'info' if ansible_check_mode else 'error'
+             if monnie_package_update_weekly_results | rejectattr('outcome', 'in', ['applied', 'no_update']) | list | length > 0 else 'info' }}
+        slack_title: "[monitoring_weekly_update] {{ 'check mode' if ansible_check_mode else 'completed' }}"
+        slack_message: |
+          監視製品の週次更新{{ '（check mode・未適用）' if ansible_check_mode else '' }}
+          {% for result in monnie_package_update_weekly_results %}
+          - {{ result.product }}: {{ {'applied': '当てた', 'no_update': '新版なし', 'rolled_back_verified': '失敗して戻した・確認済み',
+              'failed_before_apply': '適用前に失敗', 'stopped': '失敗して止まった・調査が必要',
+              'skipped': '見送り'}.get(result.outcome, '判定不能') }}{{ '（' ~ result.reason ~ '）' if result.reason | default('') else '' }}
+          {% endfor %}
+          {% if monnie_package_update_weekly_results | selectattr('lock_acquired', 'equalto', true) |
+                selectattr('lock_released', 'equalto', false) | list | length > 0 %}
+          共有lock: {{ monnie_package_update_lock_dir }}。
+          状態を確かめてから人が消す必要があります。実行中のlockは消さないでください。
+          {% endif %}
+    - name: Fail after summary for every outcome other than applied or no update
+      ansible.builtin.assert:
+        that: monnie_package_update_weekly_results | rejectattr('outcome', 'in', ['applied', 'no_update']) | list | length == 0
+      when: not ansible_check_mode

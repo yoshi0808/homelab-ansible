@@ -1,0 +1,21 @@
+---
+- name: Compare candidate using dpkg rather than lexical or semver ordering
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_timeout }}"
+      - "--kill-after={{ monnie_package_update_kill_after_seconds }}"
+      - "{{ monnie_package_update_observe_timeout_seconds }}"
+      - '{{ monnie_package_update_dpkg }}'
+      - '--compare-versions'
+      - '{{ monnie_package_update_candidate }}'
+      - 'gt'
+      - '{{ monnie_package_update_target }}'
+  register: monnie_package_update_comparison
+  changed_when: false
+  failed_when: monnie_package_update_comparison.rc not in [0, 1]
+  check_mode: false
+
+- name: Retain the greatest version so far
+  ansible.builtin.set_fact:
+    monnie_package_update_target: "{{ monnie_package_update_candidate }}"
+  when: monnie_package_update_comparison.rc == 0

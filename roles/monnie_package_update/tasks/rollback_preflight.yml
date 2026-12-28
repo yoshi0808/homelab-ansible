@@ -1,0 +1,98 @@
+---
+- name: Accept rollback only for recoverable transaction phases
+  ansible.builtin.assert:
+    that: monnie_package_update_state.phase | default('') in ['verified', 'applied', 'apply_started', 'rollback_started']
+    fail_msg: >-
+      {{ '人が調べる必要があります（サービスが起動しているかを含む）。rollbackも受け付けません。'
+         if monnie_package_update_state.phase | default('') in ['started', 'backed_up', 'service_stopped']
+         else 'Rollback requires verified, applied, apply_started or rollback_started.' }}
+
+- name: Require a complete backup from the last update transaction
+  ansible.builtin.assert:
+    that:
+      - monnie_package_update_state.transaction_id | default('') is match('^[0-9a-f-]{36}$')
+      - >-
+        monnie_package_update_state.backup_dir == monnie_package_update_state_dir ~ '/' ~
+        monnie_package_update_product ~ '/' ~ monnie_package_update_state.transaction_id
+      - monnie_package_update_state.deb_path | dirname == monnie_package_update_state.backup_dir ~ '/previous'
+      - monnie_package_update_state.deb_path | basename is match('^[A-Za-z0-9_.+%:~\-]+[.]deb$')
+    fail_msg: Last transaction has no usable package backup; investigate before any further mutation.
+
+- name: Read the immutable backup manifest
+  ansible.builtin.slurp:
+    src: "{{ monnie_package_update_state.backup_dir }}/manifest.json"
+  register: monnie_package_update_manifest_raw
+
+- name: Decode immutable metadata
+  ansible.builtin.set_fact:
+    monnie_package_update_manifest: "{{ monnie_package_update_manifest_raw.content | b64decode | from_json }}"
+
+- name: Require matching generation metadata before stopping or downgrading
+  ansible.builtin.assert:
+    that: monnie_package_update_manifest[item] == monnie_package_update_state[item]
+    fail_msg: Backup generation mismatch; nothing will be stopped or downgraded.
+    quiet: true
+  loop: [product, transaction_id, previous_version, target_version, backup_dir, deb_path, db_path, db_transaction_id, deb_sha256, db_sha256]
+
+- name: Require the matching Grafana database generation
+  ansible.builtin.assert:
+    that:
+      - monnie_package_update_state.db_transaction_id == monnie_package_update_state.transaction_id
+      - monnie_package_update_state.db_path == monnie_package_update_state.backup_dir ~ '/grafana.db'
+    fail_msg: Grafana DB belongs to another transaction; no package or service changes made.
+  when: monnie_package_update_product == 'grafana'
+
+- name: Inspect backup artifact hashes
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    checksum_algorithm: sha256
+  loop: "{{ [monnie_package_update_state.deb_path] + ([monnie_package_update_state.db_path] if monnie_package_update_product == 'grafana' else []) }}"
+  register: monnie_package_update_restore_hashes
+
+- name: Require intact original artifacts
+  ansible.builtin.assert:
+    that:
+      - monnie_package_update_restore_hashes.results[0].stat.isreg | default(false)
+      - monnie_package_update_restore_hashes.results[0].stat.checksum | default('') == monnie_package_update_state.deb_sha256
+      - >-
+        monnie_package_update_product != 'grafana' or
+        monnie_package_update_restore_hashes.results[1].stat.checksum | default('') == monnie_package_update_state.db_sha256
+    quiet: true
+
+- name: Read current package version before allowing rollback
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_timeout }}"
+      - "--kill-after={{ monnie_package_update_kill_after_seconds }}"
+      - "{{ monnie_package_update_observe_timeout_seconds }}"
+      - "{{ monnie_package_update_dpkg_query }}"
+      - -W
+      - '-f=${Version}'
+      - "{{ monnie_package_update_spec.package }}"
+  register: monnie_package_update_before_restore
+  changed_when: false
+  check_mode: false
+
+- name: Refuse stale verified transactions after another update changed the installed version
+  ansible.builtin.assert:
+    that: >-
+      (monnie_package_update_state.phase in ['apply_started', 'applied', 'rollback_started'] and
+       monnie_package_update_before_restore.stdout | trim in
+       [monnie_package_update_state.previous_version, monnie_package_update_state.target_version]) or
+      monnie_package_update_before_restore.stdout | trim == monnie_package_update_state.target_version
+    fail_msg: Current package differs from the verified transaction target; stale package and database restore refused.
+
+# Interrupted installs may leave either version installed. Artifact checks still
+# apply; audit must be clean before any stop/install. No automatic repair of dpkg.
+- name: Explain interrupted transaction recovery exception
+  ansible.builtin.debug:
+    msg: Interrupted transaction allows a different current version; clean dpkg audit and intact artifacts are still required.
+  when: monnie_package_update_state.phase in ['apply_started', 'applied', 'rollback_started']
+
+- name: Display last transaction rollback target
+  ansible.builtin.debug:
+    msg:
+      transaction: "{{ monnie_package_update_state.transaction_id }}"
+      restore_version: "{{ monnie_package_update_state.previous_version }}"
+      phase: "{{ monnie_package_update_state.phase }}"
+      check_mode: "{{ ansible_check_mode }}"

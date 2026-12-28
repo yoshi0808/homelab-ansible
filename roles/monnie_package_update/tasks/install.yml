@@ -1,0 +1,52 @@
+---
+# Used identically by forward install and manual/automatic rollback.
+- name: Run one bounded noninteractive apt install in a detached session
+  ansible.builtin.command:
+    argv: >-
+      {{ [monnie_package_update_setsid, '-w', monnie_package_update_timeout,
+          '--kill-after=' ~ (monnie_package_update_kill_after_seconds | string),
+          monnie_package_update_apply_timeout_seconds | string, monnie_package_update_apt_get,
+          'install', '--no-install-recommends', '-y', '-o', 'Dpkg::Options::=--force-confold']
+         + (['--allow-downgrades'] if monnie_package_update_restoring else ['--only-upgrade'])
+         + [monnie_package_update_install_source] }}
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+    NEEDRESTART_MODE: l
+  register: monnie_package_update_install_result
+  failed_when: false
+  changed_when: true
+
+- name: Preserve lock and explain partial apply on timeout or SIGKILL
+  ansible.builtin.set_fact:
+    monnie_package_update_keep_lock: true
+    monnie_package_update_diagnostic: >-
+      apt-get install TIMED OUT or was SIGKILLed (rc={{ monnie_package_update_install_result.rc }}).
+      {{ 'TERM took effect (rc=124).' if monnie_package_update_install_result.rc == 124
+         else 'Process ended via SIGKILL (rc=137). GNU timeout cannot distinguish kill-after escalation from an external SIGKILL; '
+              ~ 'check dmesg/journalctl for OOM before assuming timeout.' }}
+      This is a PARTIAL APPLY, not a clean stop. No reboot or successful post-check has been reached.
+      Before any further apt/dpkg operation check (1) whether apt-get/dpkg processes are still running,
+      (2) whether /var/lib/dpkg/lock-frontend or /var/lib/apt/lists/lock is held by a dead process,
+      (3) dpkg --audit / dpkg -C for half-configured packages. Check, then decide.
+      State and mutation lock {{ monnie_package_update_lock_dir }} are retained; no automatic rollback or repeated install will run.
+      状態を確かめてから人が消す必要があります。実行中のlockは消さないでください。
+  when: monnie_package_update_install_result.rc in [124, 137]
+
+- name: Stop immediately on timeout without running another dpkg operation
+  ansible.builtin.fail:
+    msg: "{{ monnie_package_update_diagnostic }}"
+  when: monnie_package_update_install_result.rc in [124, 137]
+
+- name: Audit dpkg after the completed apt invocation even when apt failed
+  ansible.builtin.include_tasks: audit.yml
+
+- name: Restore service availability after a clean non-timeout apt failure
+  ansible.builtin.include_tasks: service.yml
+  vars:
+    monnie_package_update_service_action: start
+  when: monnie_package_update_install_result.rc != 0 and monnie_package_update_service_stopped
+
+- name: Require apt success before restart or verification
+  ansible.builtin.assert:
+    that: monnie_package_update_install_result.rc == 0
+    fail_msg: apt install failed; inspect transaction and dpkg state before a manual rollback.

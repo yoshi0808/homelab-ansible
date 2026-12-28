@@ -1,0 +1,16 @@
+---
+# cp -a preserves the Grafana DB's owner/mode; no DB contents enter Ansible output.
+- name: Copy the stopped Grafana database with a time bound
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_setsid }}"
+      - -w
+      - "{{ monnie_package_update_timeout }}"
+      - "--kill-after={{ monnie_package_update_kill_after_seconds }}"
+      - "{{ monnie_package_update_copy_timeout_seconds }}"
+      - "{{ monnie_package_update_cp }}"
+      - -a
+      - --
+      - "{{ monnie_package_update_db_source }}"
+      - "{{ monnie_package_update_db_destination }}"
+  changed_when: true

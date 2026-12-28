@@ -1,0 +1,26 @@
+---
+- name: Observe transaction state file
+  ansible.builtin.stat:
+    path: "{{ monnie_package_update_state_path }}"
+  register: monnie_package_update_state_stat
+
+- name: Load existing transaction state
+  when: monnie_package_update_state_stat.stat.exists
+  block:
+    - name: Read state JSON
+      ansible.builtin.slurp:
+        src: "{{ monnie_package_update_state_path }}"
+      register: monnie_package_update_state_raw
+    - name: Decode state JSON
+      ansible.builtin.set_fact:
+        monnie_package_update_state: "{{ monnie_package_update_state_raw.content | b64decode | from_json }}"
+    - name: Validate state identity and known phase
+      ansible.builtin.assert:
+        that:
+          - monnie_package_update_state is mapping
+          - monnie_package_update_state.product == monnie_package_update_product
+          - >-
+            monnie_package_update_state.phase in ['started', 'backed_up', 'service_stopped', 'apply_started', 'applied',
+            'verified', 'aborted', 'rollback_started', 'rolled_back']
+          - monnie_package_update_state.transaction_id is match('^[0-9a-f-]{36}$')
+        quiet: true

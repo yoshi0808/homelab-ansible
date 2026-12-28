@@ -1,0 +1,200 @@
+---
+- name: Initialize current invocation identity independently of saved transactions
+  ansible.builtin.set_fact:
+    monnie_package_update_invocation: "{{ monnie_package_update_run_id | default(lookup('pipe', 'cat /proc/sys/kernel/random/uuid')) }}"
+    monnie_package_update_apply_entered: false
+    monnie_package_update_current_rollback_verified: false
+    monnie_package_update_current_aborted: false
+    monnie_package_update_before_apply_safe: false
+    monnie_package_update_state: {}
+    monnie_package_update_outcome: pending
+    monnie_package_update_keep_lock: false
+
+- name: Run single product and always publish this invocation result
+  block:
+    # Check-mode safety classification belongs to playbooks/monnie_package_update.yml.
+    - name: Validate explicit operation and product
+      ansible.builtin.assert:
+        that:
+          - monnie_package_update_operation | default('') in ['inspect', 'update', 'rollback']
+          - monnie_package_update_product | default('') in monnie_package_update_products
+          - monnie_package_update_operation != 'rollback' or monnie_package_update_version | length == 0
+          - not monnie_package_update_if_available or monnie_package_update_version | length == 0
+          - rollback is not defined
+          - rollback_to is not defined
+        fail_msg: Specify product and operation explicitly; version is update/inspect only. Use namespaced operation=rollback for the last transaction.
+        quiet: true
+
+    - name: Validate positive time bounds and mute coverage
+      ansible.builtin.assert:
+        that:
+          - item | string is match('^[1-9][0-9]*$')
+          - monnie_package_update_health_attempts | int >= 2
+          - monnie_package_update_budget_seconds | int <= 7200
+          - monnie_package_update_mute_minutes | int <= 120
+          - monnie_package_update_mute_minutes | int * 60 > monnie_package_update_budget_seconds | int
+        quiet: true
+      loop:
+        - "{{ monnie_package_update_apply_timeout_seconds }}"
+        - "{{ monnie_package_update_kill_after_seconds }}"
+        - "{{ monnie_package_update_download_timeout_seconds }}"
+        - "{{ monnie_package_update_copy_timeout_seconds }}"
+        - "{{ monnie_package_update_service_timeout_seconds }}"
+        - "{{ monnie_package_update_observe_timeout_seconds }}"
+        - "{{ monnie_package_update_http_timeout_seconds }}"
+        - "{{ monnie_package_update_health_attempts }}"
+        - "{{ monnie_package_update_health_delay_seconds }}"
+
+    - name: Initialize this invocation
+      ansible.builtin.set_fact:
+        monnie_package_update_spec: "{{ monnie_package_update_products[monnie_package_update_product] }}"
+        monnie_package_update_state_path: "{{ monnie_package_update_state_dir }}/{{ monnie_package_update_product }}.json"
+        monnie_package_update_state: {}
+        monnie_package_update_lock_owned: false
+        monnie_package_update_keep_lock: false
+        monnie_package_update_failed: false
+        monnie_package_update_service_stopped: false
+        monnie_package_update_outcome: pending
+        monnie_package_update_diagnostic: ""
+
+    - name: Run the operation with failure reporting and lock cleanup
+      block:
+        - name: Acquire exclusive mutation lock before observing package state
+          ansible.builtin.command:
+            argv: ["{{ monnie_package_update_mkdir }}", -m, '0700', "{{ monnie_package_update_lock_dir }}"]
+          changed_when: monnie_package_update_lock_result.rc == 0
+          register: monnie_package_update_lock_result
+          failed_when: false
+          when: monnie_package_update_operation != 'inspect' and not ansible_check_mode and not monnie_package_update_lock_held_by_caller
+
+        - name: Require ownership of the shared mutation lock
+          ansible.builtin.assert:
+            that: monnie_package_update_lock_result.rc == 0
+            fail_msg: >-
+              Cannot acquire {{ monnie_package_update_lock_dir }}: another mutation or a stale lock blocks this job.
+              状態を確かめてから人が消す必要があります。実行中のlockは消さないでください。
+          when: monnie_package_update_operation != 'inspect' and not ansible_check_mode and not monnie_package_update_lock_held_by_caller
+
+        - name: Remember ownership only after mkdir succeeded
+          ansible.builtin.set_fact:
+            monnie_package_update_lock_owned: true
+          when: monnie_package_update_operation != 'inspect' and not ansible_check_mode and not monnie_package_update_lock_held_by_caller
+
+        - name: Refuse inspection while another mutation or a stale lock exists
+          when: not monnie_package_update_lock_owned and not monnie_package_update_lock_held_by_caller
+          block:
+            - name: Observe shared lock
+              ansible.builtin.stat:
+                path: "{{ monnie_package_update_lock_dir }}"
+              register: monnie_package_update_lock_stat
+            - name: Require no active or stale mutation lock
+              ansible.builtin.assert:
+                that: not monnie_package_update_lock_stat.stat.exists
+                fail_msg: >-
+                  Shared mutation lock {{ monnie_package_update_lock_dir }} exists: active mutation or stale lock.
+                  状態を確かめてから人が消す必要があります。実行中のlockは消さないでください。
+
+        - name: Read transaction state
+          ansible.builtin.include_tasks: read_state.yml
+
+        - name: Confirm caller-owned shared lock exists
+          ansible.builtin.stat:
+            path: "{{ monnie_package_update_lock_dir }}"
+          register: monnie_package_update_caller_lock
+          when: monnie_package_update_lock_held_by_caller and not ansible_check_mode
+
+        - name: Require the caller actually holds the lock
+          ansible.builtin.assert:
+            that: monnie_package_update_caller_lock.stat.isdir | default(false)
+          when: monnie_package_update_lock_held_by_caller and not ansible_check_mode
+
+        - name: Refuse a new update over an unfinished transaction
+          ansible.builtin.assert:
+            that: >-
+              monnie_package_update_operation != 'update' or
+              monnie_package_update_state.phase | default('aborted') in ['verified', 'aborted', 'rolled_back']
+            fail_msg: >-
+              {{ '人が調べる必要があります（サービスが起動しているかを含む）。rollbackも受け付けません。'
+                 if monnie_package_update_state.phase | default('') in ['started', 'backed_up', 'service_stopped']
+                 else 'Unfinished transaction. Inspect apt/dpkg and stale locks, then use operation=rollback; do not repeat update.' }}
+
+        - name: Inspect update candidates
+          ansible.builtin.include_tasks: inspect.yml
+          when: monnie_package_update_operation != 'rollback'
+
+        - name: Discover rollback without mutating under check mode
+          ansible.builtin.include_tasks: rollback_preflight.yml
+          when: monnie_package_update_operation == 'rollback'
+
+        - name: Apply or restore with all writes gated together
+          when: >-
+            monnie_package_update_operation != 'inspect' and not ansible_check_mode and
+            (monnie_package_update_operation == 'rollback' or not monnie_package_update_if_available or monnie_package_update_newer.rc == 0)
+          tags: [destructive]
+          block:
+            - name: Check package database before any mutation
+              ansible.builtin.include_tasks: audit.yml
+
+            - name: Set recovery mute for the complete forward and recovery budget
+              ansible.builtin.include_tasks: "{{ monnie_package_update_mute_tasks }}"
+              vars:
+                recovery_mute_target: monnie
+                recovery_mute_minutes: "{{ monnie_package_update_mute_minutes }}"
+                recovery_mute_reason: "monnie_package_update: {{ monnie_package_update_product }} {{ monnie_package_update_operation }}"
+
+            - name: Update the selected product
+              ansible.builtin.include_tasks: update.yml
+              when: monnie_package_update_operation == 'update'
+
+            - name: Restore the last transaction
+              ansible.builtin.include_tasks: rollback.yml
+              when: monnie_package_update_operation == 'rollback'
+
+      rescue:
+        - name: Record failure without exposing command output or journal content
+          ansible.builtin.set_fact:
+            monnie_package_update_failed: true
+            monnie_package_update_outcome: >-
+              {{ 'rollback_failed' if monnie_package_update_state.phase | default('') == 'rollback_started'
+                 else 'failed (' ~ monnie_package_update_outcome ~ ')' }}
+            monnie_package_update_diagnostic: >-
+              {{ monnie_package_update_diagnostic ~ ' Failed step: ' ~ (ansible_failed_task.name | default('unknown')) ~
+                 '. Inspect state and use operation=rollback after resolving the cause.' ~
+                 ((' ' ~ monnie_package_update_spec.unit ~ 'は停止中。') if monnie_package_update_service_stopped else '') }}
+      always:
+        - name: Release only our own lock unless partial apply needs investigation
+          ansible.builtin.file:
+            path: "{{ monnie_package_update_lock_dir }}"
+            state: absent
+          when: monnie_package_update_lock_owned and not monnie_package_update_keep_lock
+
+        - name: Report operation through common Slack
+          ansible.builtin.include_tasks: notify.yml
+          when: monnie_package_update_notify
+
+    - name: Preserve unsuccessful result after notification
+      ansible.builtin.fail:
+        msg: "{{ monnie_package_update_outcome }}. {{ monnie_package_update_diagnostic }}"
+      when: monnie_package_update_failed
+  always:
+    - name: Observe lock release for the invocation contract
+      ansible.builtin.stat:
+        path: "{{ monnie_package_update_lock_dir }}"
+      register: monnie_package_update_result_lock
+
+    - name: Publish current invocation result without trusting old transaction phases
+      ansible.builtin.set_fact:
+        monnie_package_update_run_result:
+          transaction_id: "{{ monnie_package_update_invocation }}"
+          outcome: >-
+            {{ 'stopped' if not monnie_package_update_lock_held_by_caller and
+                 monnie_package_update_result_lock.stat.exists | default(true) else
+               'applied' if monnie_package_update_outcome == 'verified' else
+               'no_update' if monnie_package_update_outcome == 'no_update_in_series' else
+               'rolled_back_verified' if monnie_package_update_current_rollback_verified else
+               'failed_before_apply' if monnie_package_update_current_aborted and monnie_package_update_before_apply_safe and
+                 not monnie_package_update_apply_entered and
+                 monnie_package_update_state.phase | default('') == 'aborted' and not monnie_package_update_service_stopped else 'stopped' }}
+          lock_released: "{{ not monnie_package_update_result_lock.stat.exists | default(true) }}"
+          keep_lock: "{{ monnie_package_update_keep_lock }}"
+          phase: "{{ monnie_package_update_state.phase | default('none') }}"

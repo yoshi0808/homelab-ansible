@@ -1,0 +1,35 @@
+---
+- name: Observe package database consistency
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_timeout }}"
+      - "--kill-after={{ monnie_package_update_kill_after_seconds }}"
+      - "{{ monnie_package_update_observe_timeout_seconds }}"
+      - "{{ monnie_package_update_dpkg }}"
+      - --audit
+  register: monnie_package_update_audit
+  changed_when: false
+  failed_when: false
+
+- name: Keep the lock when package database health cannot be established
+  ansible.builtin.set_fact:
+    monnie_package_update_keep_lock: true
+    monnie_package_update_diagnostic: >-
+      PARTIAL APPLY or indeterminate dpkg state. Before any further apt/dpkg operation check
+      (1) whether apt-get/dpkg processes are still running,
+      (2) whether /var/lib/dpkg/lock-frontend or /var/lib/apt/lists/lock is held by a dead process,
+      (3) dpkg --audit / dpkg -C for half-configured packages.
+      Mutation lock {{ monnie_package_update_lock_dir }} is retained.
+      状態を確かめてから人が消す必要があります。実行中のlockは消さないでください。
+      No reboot or successful post-check is implied. Check, then decide; do not automatically overlay an old deb.
+  when: >-
+    monnie_package_update_audit.rc != 0 or monnie_package_update_audit.stdout | trim | length > 0 or
+    monnie_package_update_audit.stderr | trim | length > 0
+
+- name: Require a clean dpkg database
+  ansible.builtin.assert:
+    that:
+      - monnie_package_update_audit.rc == 0
+      - monnie_package_update_audit.stdout | trim | length == 0
+      - monnie_package_update_audit.stderr | trim | length == 0
+    fail_msg: "{{ monnie_package_update_diagnostic }}"

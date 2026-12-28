@@ -1,0 +1,16 @@
+---
+- name: Query running and failed Semaphore tasks on the controller
+  ansible.builtin.command:
+    argv: ["{{ monnie_package_update_weekly_update_query }}", "{{ item }}", '200']
+  loop: [running, recent-failed]
+  become: true
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  no_log: true
+  register: monnie_package_update_weekly_query_raw
+
+- name: Require complete readable history and no conflicting patch activity
+  ansible.builtin.assert:
+    that: monnie_package_update_weekly_query_raw.results | monnie_package_update_weekly_gate
+    fail_msg: Semaphore history unavailable, truncated, unreadable or conflicting; weekly updates skipped.

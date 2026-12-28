@@ -1,0 +1,15 @@
+---
+- name: Find previous transaction generations for this product
+  ansible.builtin.find:
+    paths: "{{ monnie_package_update_state_dir }}/{{ monnie_package_update_product }}"
+    file_type: directory
+    recurse: false
+    patterns: '????????-????-????-????-????????????'
+  register: monnie_package_update_generations
+
+- name: Remove older generations after the last transaction is recoverable
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ monnie_package_update_generations.files }}"
+  when: item.path != monnie_package_update_state.backup_dir

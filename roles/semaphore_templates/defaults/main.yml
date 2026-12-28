@@ -345,6 +345,61 @@ semaphore_templates_catalog:
       - { name: prometheus_update_check_operation, title: prometheus_update_check_operation, required: true, type: enum, description: ロールバック実行, default_value: "rollback", values: [{ name: inspect, value: inspect }, { name: update, value: update }, { name: rollback, value: rollback }] }
       - { name: rollback_to, title: rollback_to, description: 指定バージョンへのRollback }
 
+  # Classification approved by Yoshinobu on 2026-12-28 (plan 11.13): UN-SAFE.
+  - playbook: playbooks/monitoring_weekly_update.yml
+    class: UN-SAFE
+
+  # Classifications approved by Yoshinobu on 2026-12-28 (plan 11.13). Templates only.
+  - playbook: playbooks/monnie_package_update.yml
+    class: SEMI-SAFE
+    variant: check
+    survey_vars:
+      - name: monnie_package_update_operation
+        title: 操作
+        required: true
+        type: enum
+        default_value: "inspect"
+        values: [{ name: inspect, value: inspect }]
+      - &monnie_package_product_survey
+        name: monnie_package_update_product
+        title: 製品
+        required: true
+        type: enum
+        values:
+          - { name: grafana, value: grafana }
+          - { name: loki, value: loki }
+          - { name: alloy, value: alloy }
+          - { name: unpoller, value: unpoller }
+      - &monnie_package_version_survey
+        name: monnie_package_update_version
+        title: 指定版
+        description: 空欄は現在の系列内の最新版
+
+  - playbook: playbooks/monnie_package_update.yml
+    class: UN-SAFE
+    variant: apply
+    survey_vars:
+      - name: monnie_package_update_operation
+        title: 操作
+        required: true
+        type: enum
+        default_value: "update"
+        values: [{ name: update, value: update }]
+      - *monnie_package_product_survey
+      - *monnie_package_version_survey
+
+  - playbook: playbooks/monnie_package_update.yml
+    class: UN-SAFE
+    variant: rollback
+    survey_vars:
+      - name: monnie_package_update_operation
+        title: 操作
+        required: true
+        type: enum
+        default_value: "rollback"
+        values: [{ name: rollback, value: rollback }]
+      - *monnie_package_product_survey
+
   - playbook: playbooks/recovery_monitoring_check.yml
     class: SAFE
     legacy_name: "SAFE:Recovery monitoring check"
@@ -1141,7 +1196,8 @@ semaphore_schedules_report_dir: >-
 
 # Automatic reconcile is intentionally capped; explicit -e overrides are
 # available for a reviewed batch. Update cap is combined across templates+schedules.
-semaphore_reconcile_max_creates: 2
+# このcommitに限る。テンプレート4件の反映を確かめたら、別commitで2へ戻す（11.13）。
+semaphore_reconcile_max_creates: 4
 semaphore_reconcile_max_updates: 4
 # Reviewed, stable identity baseline for unmanaged Semaphore templates. The
 # daily reconcile compares the full normalized sorted list and never learns it.

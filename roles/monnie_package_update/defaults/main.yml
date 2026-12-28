@@ -1,0 +1,77 @@
+---
+# Product registry: package, unit and upstream series width have one authority.
+monnie_package_update_products:
+  grafana: {package: grafana, unit: grafana-server, series_width: 2}
+  loki: {package: loki, unit: loki, series_width: 1}
+  alloy: {package: alloy, unit: alloy, series_width: 1}
+  unpoller: {package: unpoller, unit: unpoller, series_width: 1}
+monnie_package_update_version: ""
+monnie_package_update_state_dir: /var/lib/monnie-package-update
+monnie_package_update_lock_dir: /run/lock/monnie-package-mutation.lock
+monnie_package_update_grafana_db: /var/lib/grafana/grafana.db
+
+# All process boundaries can be replaced by local fixture executables.
+monnie_package_update_apt_get: /usr/bin/apt-get
+monnie_package_update_apt_cache: /usr/bin/apt-cache
+monnie_package_update_apt_mark: /usr/bin/apt-mark
+monnie_package_update_dpkg_query: /usr/bin/dpkg-query
+monnie_package_update_dpkg: /usr/bin/dpkg
+monnie_package_update_dpkg_deb: /usr/bin/dpkg-deb
+monnie_package_update_systemctl: /usr/bin/systemctl
+monnie_package_update_curl: /usr/bin/curl
+monnie_package_update_journalctl: /usr/bin/journalctl
+monnie_package_update_logger: /usr/bin/logger
+monnie_package_update_ss: /usr/bin/ss
+monnie_package_update_cp: /usr/bin/cp
+monnie_package_update_mkdir: /usr/bin/mkdir
+monnie_package_update_setsid: /usr/bin/setsid
+monnie_package_update_timeout: /usr/bin/timeout
+monnie_package_update_date: /usr/bin/date
+
+monnie_package_update_grafana_health_url: https://monnie.internal:3000/api/health
+monnie_package_update_loki_buildinfo_url: http://localhost:3100/loki/api/v1/status/buildinfo
+monnie_package_update_loki_query_url: http://localhost:3100/loki/api/v1/query_range
+monnie_package_update_loki_stream: '{job="ubuntu-nodes", host="monnie"}'
+monnie_package_update_alloy_ready_url: http://localhost:12345/-/ready
+monnie_package_update_prometheus_targets_url: http://localhost:9090/api/v1/targets
+monnie_package_update_unpoller_job: unifi-poller
+monnie_package_update_unpoller_port: 9130
+
+monnie_package_update_apply_timeout_seconds: 900
+monnie_package_update_kill_after_seconds: 30
+monnie_package_update_download_timeout_seconds: 120
+monnie_package_update_copy_timeout_seconds: 120
+monnie_package_update_service_timeout_seconds: 60
+monnie_package_update_observe_timeout_seconds: 30
+monnie_package_update_http_timeout_seconds: 5
+monnie_package_update_health_attempts: 3
+monnie_package_update_health_delay_seconds: 5
+# Conservative bound: forward + reverse apt, both sets of health checks,
+# download + reverse download, four DB copies, eight service calls,
+# polling (including bounded ss calls), observations, and 300s allowance
+# for Ansible/file/mute overhead. Each service action also checks is-active.
+monnie_package_update_budget_seconds: >-
+  {{ 2 * (monnie_package_update_download_timeout_seconds | int + monnie_package_update_kill_after_seconds | int)
+     + 4 * (monnie_package_update_copy_timeout_seconds | int + monnie_package_update_kill_after_seconds | int)
+     + 2 * (monnie_package_update_apply_timeout_seconds | int + monnie_package_update_kill_after_seconds | int)
+     + 8 * (monnie_package_update_service_timeout_seconds | int + monnie_package_update_observe_timeout_seconds | int
+         + 2 * (monnie_package_update_kill_after_seconds | int))
+     + 2 * (3 * (monnie_package_update_health_attempts | int)
+         * (([monnie_package_update_http_timeout_seconds | int,
+              monnie_package_update_observe_timeout_seconds | int + monnie_package_update_kill_after_seconds | int] | max)
+            + monnie_package_update_health_delay_seconds | int)
+         + 10 * (monnie_package_update_observe_timeout_seconds | int + monnie_package_update_kill_after_seconds | int))
+     + 300 }}
+monnie_package_update_mute_minutes: "{{ (monnie_package_update_budget_seconds | int // 60) + 2 }}"
+monnie_package_update_mute_tasks: "{{ role_path }}/../recovery_mute/tasks/set.yml"
+
+# Weekly callers own the shared lock; standalone defaults remain unchanged.
+monnie_package_update_if_available: false
+monnie_package_update_lock_held_by_caller: false
+monnie_package_update_notify: true
+monnie_package_update_weekly_update_query: /usr/local/bin/homelab-semaphore-query
+monnie_package_update_weekly_update_hostname: /usr/bin/hostname
+monnie_package_update_weekly_update_continue_before_apply: true
+monnie_package_update_weekly_update_products: [unpoller, alloy, loki, grafana, prometheus]
+monnie_package_update_weekly_update_prometheus_lock: /run/lock/prometheus_update_check.lock
+monnie_package_update_weekly_update_notify_tasks: "{{ playbook_dir }}/../roles/common_slack/tasks/notify.yml"

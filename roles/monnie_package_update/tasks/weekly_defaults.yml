@@ -1,0 +1,4 @@
+---
+- name: Load weekly role defaults and filters
+  ansible.builtin.debug:
+    msg: Weekly monitoring configuration loaded.

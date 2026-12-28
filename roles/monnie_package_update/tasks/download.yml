@@ -1,0 +1,56 @@
+---
+- name: Create private artifact directory
+  ansible.builtin.file:
+    path: "{{ monnie_package_update_download_dir }}"
+    state: directory
+    mode: '0700'
+
+- name: Download the exact installed deb before any package mutation
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_setsid }}"
+      - -w
+      - "{{ monnie_package_update_timeout }}"
+      - "--kill-after={{ monnie_package_update_kill_after_seconds }}"
+      - "{{ monnie_package_update_download_timeout_seconds }}"
+      - "{{ monnie_package_update_apt_get }}"
+      - download
+      - "{{ monnie_package_update_spec.package }}={{ monnie_package_update_download_version }}"
+    chdir: "{{ monnie_package_update_download_dir }}"
+  changed_when: true
+
+- name: Locate the single downloaded archive
+  ansible.builtin.find:
+    paths: "{{ monnie_package_update_download_dir }}"
+    patterns: '*.deb'
+    file_type: file
+  register: monnie_package_update_download_files
+
+- name: Require exactly one archive
+  ansible.builtin.assert:
+    that: monnie_package_update_download_files.matched == 1
+
+- name: Record downloaded archive path
+  ansible.builtin.set_fact:
+    monnie_package_update_download_deb: "{{ monnie_package_update_download_files.files[0].path }}"
+
+- name: Verify archive identity and version against the installed package
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_timeout }}"
+      - "--kill-after={{ monnie_package_update_kill_after_seconds }}"
+      - "{{ monnie_package_update_observe_timeout_seconds }}"
+      - '{{ monnie_package_update_dpkg_deb }}'
+      - '-f'
+      - '{{ monnie_package_update_download_deb }}'
+      - '{{ item }}'
+  loop: [Package, Version]
+  register: monnie_package_update_download_metadata
+  changed_when: false
+
+- name: Require the requested package and exact Debian version in the archive
+  ansible.builtin.assert:
+    that:
+      - monnie_package_update_download_metadata.results[0].stdout | trim == monnie_package_update_spec.package
+      - monnie_package_update_download_metadata.results[1].stdout | trim == monnie_package_update_download_version
+    quiet: true

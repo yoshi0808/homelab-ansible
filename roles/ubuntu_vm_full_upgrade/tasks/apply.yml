@@ -56,148 +56,196 @@
 # including the two implementations of R2/R3 that were built and then
 # removed, so this is not unexplored ground for whoever picks R2/R3 back
 # up.
-- name: Set recovery mute before full-upgrade (authy/monnie only)
-  ansible.builtin.include_tasks: "{{ playbook_dir }}/../roles/recovery_mute/tasks/set.yml"
-  when: inventory_hostname in ['authy', 'monnie']
-  vars:
-    recovery_mute_target: "{{ inventory_hostname }}"
-    recovery_mute_minutes: 120
-    recovery_mute_reason: "ubuntu_vm_full_upgrade: {{ inventory_hostname }} full-upgrade + reboot in progress"
-
-# F1: GNU timeout(1) disables its own limit entirely when given a duration
-# of 0 — fail closed before relying on it. Checked here (not just left as a
-# doc comment on the default) because a caller could still override the var
-# to 0 via -e.
-- name: Assert apply timeout values are positive (fail-closed — R4/F1)
-  ansible.builtin.assert:
-    that:
-      - ubuntu_vm_full_upgrade_apply_timeout_seconds | int > 0
-      - ubuntu_vm_full_upgrade_apply_kill_after_seconds | int > 0
-    fail_msg: >-
-      ubuntu_vm_full_upgrade_apply_timeout_seconds and
-      ubuntu_vm_full_upgrade_apply_kill_after_seconds must both be positive
-      integers — GNU coreutils timeout(1) treats a duration of 0 as "no
-      limit", which would silently disable R4's timeout enforcement
-      entirely. Got
-      timeout_seconds={{ ubuntu_vm_full_upgrade_apply_timeout_seconds }}
-      kill_after_seconds={{ ubuntu_vm_full_upgrade_apply_kill_after_seconds }}.
-    quiet: true
-
-# R1: --force-confold makes dpkg keep the locally-modified conffile instead
-# of prompting (this environment's conffiles are manually managed by design
-# — requirement §3 non-goal, "conffileを配布元版へ更新する経路を作らない").
-# R5: NEEDRESTART_MODE=l (list-only) closes needrestart's own interactive
-# prompt without letting it restart services itself — reboot/restart
-# timing for this role is UV-051/UV-052's job (reboot-required flag check
-# below), and needrestart auto-restarting services here would duplicate
-# that decision with a different policy.
-# R4/F1: `timeout --kill-after` bounds the whole call two ways — TERM at
-# ..._apply_timeout_seconds, escalating to KILL after a further
-# ..._apply_kill_after_seconds grace if the target ignores or catches TERM
-# (a bare `timeout N` only sends TERM and then waits indefinitely for exit
-# if the target survives it — that is the same indefinite-hang class this
-# requirement exists to close, not a fix for it). argv (not a shell string)
-# fixes each token's boundary explicitly (Suggestion 2, 2026-08-22_003_review.md)
-# now that there are enough moving parts (two duration vars) to make that
-# worth the extra clarity, even though apt option/package tokens here never
-# contain whitespace.
-- name: Run apt full-upgrade
+- name: Acquire shared monitoring package mutation lock (monnie only)
   ansible.builtin.command:
-    argv:
-      # setsid -w: 端末を外し、timeout を既定の(プロセスグループへ signal を
-      # 送る)モードのまま使うための包み。become で pty が割り当てられる本
-      # playbook では、timeout が作る新しいプロセスグループが前景ではないため、
-      # apt/dpkg が端末に触った時点で SIGTTOU/SIGTTIN により**グループごと停止**
-      # する。timeout 自身も停止するのでアラームは永久に発火せず、無期限に
-      # 止まる(2026-09-03、ジョブ #938)。
-      #
-      # **`--foreground` では解決しない。** あれは新しいプロセスグループを作ら
-      # ないので停止は消えるが、signal が COMMAND だけに送られ**子孫が残る**。
-      # Ansible の run_command() は stdout/stderr の pipe を読み続けるため、
-      # 残った dpkg が出力する限り module は返らず、上限が実効しない
-      # (実測: 3秒の上限に対し 6.07秒。setsid 版は 3.01秒)。
-      #
-      # setsid は新しいセッションを作り制御端末を持たせないため、job control
-      # signal そのものが発生しない。timeout は既定モードのままなので、上限で
-      # プロセスグループごと閉じられる。`-w` は終了を待ち同じ終了コードを返す
-      # (rc=124 / 137 の判定が下の task で成立する条件)。
-      # 機構と実測は docs/ai/reviews/ubuntu_vm_apply_timeout_sigttou/。
-      - setsid
-      - -w
-      - timeout
-      - "--kill-after={{ ubuntu_vm_full_upgrade_apply_kill_after_seconds }}"
-      - "{{ ubuntu_vm_full_upgrade_apply_timeout_seconds }}"
-      - apt-get
-      - -y
-      - full-upgrade
-      - -o
-      - Dpkg::Options::=--force-confold
-  environment:
-    DEBIAN_FRONTEND: noninteractive
-    NEEDRESTART_MODE: l
-  register: ubuntu_vm_full_upgrade_apply_result
-  changed_when: true
+    argv: [mkdir, -m, '0700', "{{ ubuntu_vm_full_upgrade_monnie_package_lock_dir }}"]
+  register: ubuntu_vm_full_upgrade_monnie_lock_result
+  changed_when: ubuntu_vm_full_upgrade_monnie_lock_result.rc == 0
   failed_when: false
+  when: inventory_hostname == 'monnie'
 
-# F4/S1: rc=124 (TERM took effect) and rc=137 (128+9 — the process ended
-# via SIGKILL) both route here (Suggestion 1, 2026-08-22_003_review.md),
-# but rc=137's wording no longer asserts a specific cause. S1
-# (2026-08-22_004_review.md): GNU coreutils documents that `timeout`
-# cannot distinguish a KILL it sent itself (via --kill-after, after TERM
-# was ignored/caught) from a SIGKILL delivered by something else entirely
-# (the OOM killer, an operator running `kill -9`) — the exit code is
-# identical either way. Asserting "TERM was ignored, so we escalated" as
-# fact when only the former is confirmed by rc=124/137 alone is exactly
-# the "treated old/assumed information as confirmed current state" error
-# this whole incident chain started from — so rc=137's message states
-# what rc=137 actually proves (SIGKILL termination) and what it does not
-# (which of the possible causes). The message itself was rewritten from
-# "look for an orphaned apt-get" (which only covers the process-survival
-# half of what a TERM/KILL mid-run can leave) to name the three things a
-# partial apply can actually require checking: the process/lock, the
-# package database state, and that reboot/post-check was never reached —
-# without prescribing which fix applies, since that depends on what's
-# actually found.
-- name: Fail clearly if apt full-upgrade timed out (R4/F1/F4/S1 — rc=124/137 both stopped the process, cause is not fully confirmed by rc alone)
-  ansible.builtin.fail:
-    msg: >-
-      ubuntu_vm_full_upgrade: apt-get full-upgrade TIMED OUT or was
-      SIGKILLed on {{ inventory_hostname }}
-      ({{ 'TERM took effect after ' + (ubuntu_vm_full_upgrade_apply_timeout_seconds | string) + 's (rc=124)'
-          if ubuntu_vm_full_upgrade_apply_result.rc == 124
-          else 'process ended via SIGKILL (rc=137). Consistent with '
-               + (ubuntu_vm_full_upgrade_apply_kill_after_seconds | string)
-               + 's kill-after escalation after TERM at '
-               + (ubuntu_vm_full_upgrade_apply_timeout_seconds | string)
-               + 's was ignored or caught — but GNU timeout(1) cannot '
-               + 'distinguish a KILL it sent itself from an externally '
-               + 'delivered SIGKILL (OOM killer, an operator running '
-               + '`kill -9`, etc). rc alone does not confirm which '
-               + 'occurred; check dmesg/journalctl for an OOM kill before '
-               + 'assuming this was the timeout' }}).
-      This is a PARTIAL APPLY, not a clean stop: apt-get may have been
-      terminated mid-unpack/mid-configure, so some packages can be fully
-      installed, some half-configured, and the package database may need
-      repair before any further apt/dpkg operation succeeds safely. This
-      host has NOT proceeded to reboot or post-check (that only happens
-      after this task). Before deciding what to do next, check on
-      {{ inventory_hostname }}: (1) whether an apt-get/dpkg process is
-      still running (2026-08-22 monnie incident: even a graceful Ansible
-      session stop left an orphaned apt-get behind — do not assume a
-      timeout-triggered TERM/KILL cleaned up any differently until you
-      have actually checked), (2) whether
-      /var/lib/dpkg/lock-frontend or /var/lib/apt/lists/lock is held by a
-      dead process, and (3) `dpkg --audit` / `dpkg -C` for a
-      half-configured package. Do not assume which of these applies —
-      check, then decide.
-  when: ubuntu_vm_full_upgrade_apply_result.rc in [124, 137]
+- name: Require monnie lock ownership before any mutation
+  ansible.builtin.assert:
+    that: ubuntu_vm_full_upgrade_monnie_lock_result.rc == 0
+    fail_msg: >-
+      Cannot acquire {{ ubuntu_vm_full_upgrade_monnie_package_lock_dir }}: active mutation or stale lock.
+      状態を確かめてから人が消す必要があります。実行中のlockは消さないでください。
+  when: inventory_hostname == 'monnie'
 
-- name: Fail if apt full-upgrade failed for a non-timeout reason
-  ansible.builtin.fail:
-    msg: >-
-      ubuntu_vm_full_upgrade: apt-get full-upgrade failed on
-      {{ inventory_hostname }} (rc={{ ubuntu_vm_full_upgrade_apply_result.rc }}).
-  when: ubuntu_vm_full_upgrade_apply_result.rc not in [0, 124, 137]
+# Keep this lock across the whole apt invocation and its failure checks.
+# A timeout leaves the directory for human investigation, as the standalone
+# package updater does. Other hosts retain their original execution path.
+- name: Hold monnie package lock until full-upgrade completes
+  block:
+    - name: Set recovery mute before full-upgrade (authy/monnie only)
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../roles/recovery_mute/tasks/set.yml"
+      when: inventory_hostname in ['authy', 'monnie']
+      vars:
+        recovery_mute_target: "{{ inventory_hostname }}"
+        recovery_mute_minutes: 120
+        recovery_mute_reason: "ubuntu_vm_full_upgrade: {{ inventory_hostname }} full-upgrade + reboot in progress"
+
+    # F1: GNU timeout(1) disables its own limit entirely when given a duration
+    # of 0 — fail closed before relying on it. Checked here (not just left as a
+    # doc comment on the default) because a caller could still override the var
+    # to 0 via -e.
+    - name: Assert apply timeout values are positive (fail-closed — R4/F1)
+      ansible.builtin.assert:
+        that:
+          - ubuntu_vm_full_upgrade_apply_timeout_seconds | int > 0
+          - ubuntu_vm_full_upgrade_apply_kill_after_seconds | int > 0
+        fail_msg: >-
+          ubuntu_vm_full_upgrade_apply_timeout_seconds and
+          ubuntu_vm_full_upgrade_apply_kill_after_seconds must both be positive
+          integers — GNU coreutils timeout(1) treats a duration of 0 as "no
+          limit", which would silently disable R4's timeout enforcement
+          entirely. Got
+          timeout_seconds={{ ubuntu_vm_full_upgrade_apply_timeout_seconds }}
+          kill_after_seconds={{ ubuntu_vm_full_upgrade_apply_kill_after_seconds }}.
+        quiet: true
+
+    # R1: --force-confold makes dpkg keep the locally-modified conffile instead
+    # of prompting (this environment's conffiles are manually managed by design
+    # — requirement §3 non-goal, "conffileを配布元版へ更新する経路を作らない").
+    # R5: NEEDRESTART_MODE=l (list-only) closes needrestart's own interactive
+    # prompt without letting it restart services itself — reboot/restart
+    # timing for this role is UV-051/UV-052's job (reboot-required flag check
+    # below), and needrestart auto-restarting services here would duplicate
+    # that decision with a different policy.
+    # R4/F1: `timeout --kill-after` bounds the whole call two ways — TERM at
+    # ..._apply_timeout_seconds, escalating to KILL after a further
+    # ..._apply_kill_after_seconds grace if the target ignores or catches TERM
+    # (a bare `timeout N` only sends TERM and then waits indefinitely for exit
+    # if the target survives it — that is the same indefinite-hang class this
+    # requirement exists to close, not a fix for it). argv (not a shell string)
+    # fixes each token's boundary explicitly (Suggestion 2, 2026-08-22_003_review.md)
+    # now that there are enough moving parts (two duration vars) to make that
+    # worth the extra clarity, even though apt option/package tokens here never
+    # contain whitespace.
+    - name: Run apt full-upgrade
+      ansible.builtin.command:
+        argv:
+          # setsid -w: 端末を外し、timeout を既定の(プロセスグループへ signal を
+          # 送る)モードのまま使うための包み。become で pty が割り当てられる本
+          # playbook では、timeout が作る新しいプロセスグループが前景ではないため、
+          # apt/dpkg が端末に触った時点で SIGTTOU/SIGTTIN により**グループごと停止**
+          # する。timeout 自身も停止するのでアラームは永久に発火せず、無期限に
+          # 止まる(2026-09-03、ジョブ #938)。
+          #
+          # **`--foreground` では解決しない。** あれは新しいプロセスグループを作ら
+          # ないので停止は消えるが、signal が COMMAND だけに送られ**子孫が残る**。
+          # Ansible の run_command() は stdout/stderr の pipe を読み続けるため、
+          # 残った dpkg が出力する限り module は返らず、上限が実効しない
+          # (実測: 3秒の上限に対し 6.07秒。setsid 版は 3.01秒)。
+          #
+          # setsid は新しいセッションを作り制御端末を持たせないため、job control
+          # signal そのものが発生しない。timeout は既定モードのままなので、上限で
+          # プロセスグループごと閉じられる。`-w` は終了を待ち同じ終了コードを返す
+          # (rc=124 / 137 の判定が下の task で成立する条件)。
+          # 機構と実測は docs/ai/reviews/ubuntu_vm_apply_timeout_sigttou/。
+          - setsid
+          - -w
+          - timeout
+          - "--kill-after={{ ubuntu_vm_full_upgrade_apply_kill_after_seconds }}"
+          - "{{ ubuntu_vm_full_upgrade_apply_timeout_seconds }}"
+          - apt-get
+          - -y
+          - full-upgrade
+          - -o
+          - Dpkg::Options::=--force-confold
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+        NEEDRESTART_MODE: l
+      register: ubuntu_vm_full_upgrade_apply_result
+      changed_when: true
+      failed_when: false
+
+    # F4/S1: rc=124 (TERM took effect) and rc=137 (128+9 — the process ended
+    # via SIGKILL) both route here (Suggestion 1, 2026-08-22_003_review.md),
+    # but rc=137's wording no longer asserts a specific cause. S1
+    # (2026-08-22_004_review.md): GNU coreutils documents that `timeout`
+    # cannot distinguish a KILL it sent itself (via --kill-after, after TERM
+    # was ignored/caught) from a SIGKILL delivered by something else entirely
+    # (the OOM killer, an operator running `kill -9`) — the exit code is
+    # identical either way. Asserting "TERM was ignored, so we escalated" as
+    # fact when only the former is confirmed by rc=124/137 alone is exactly
+    # the "treated old/assumed information as confirmed current state" error
+    # this whole incident chain started from — so rc=137's message states
+    # what rc=137 actually proves (SIGKILL termination) and what it does not
+    # (which of the possible causes). The message itself was rewritten from
+    # "look for an orphaned apt-get" (which only covers the process-survival
+    # half of what a TERM/KILL mid-run can leave) to name the three things a
+    # partial apply can actually require checking: the process/lock, the
+    # package database state, and that reboot/post-check was never reached —
+    # without prescribing which fix applies, since that depends on what's
+    # actually found.
+    - name: Fail clearly if apt full-upgrade timed out (R4/F1/F4/S1 — rc=124/137 both stopped the process, cause is not fully confirmed by rc alone)
+      when: ubuntu_vm_full_upgrade_apply_result.rc in [124, 137]
+      block:
+        - name: Retain partial apply diagnosis including shared lock recovery
+          ansible.builtin.set_fact:
+            ubuntu_vm_full_upgrade_partial_apply_message: >-
+              ubuntu_vm_full_upgrade: apt-get full-upgrade TIMED OUT or was
+              SIGKILLed on {{ inventory_hostname }}
+              ({{ 'TERM took effect after ' + (ubuntu_vm_full_upgrade_apply_timeout_seconds | string) + 's (rc=124)'
+                  if ubuntu_vm_full_upgrade_apply_result.rc == 124
+                  else 'process ended via SIGKILL (rc=137). Consistent with '
+                       + (ubuntu_vm_full_upgrade_apply_kill_after_seconds | string)
+                       + 's kill-after escalation after TERM at '
+                       + (ubuntu_vm_full_upgrade_apply_timeout_seconds | string)
+                       + 's was ignored or caught — but GNU timeout(1) cannot '
+                       + 'distinguish a KILL it sent itself from an externally '
+                       + 'delivered SIGKILL (OOM killer, an operator running '
+                       + '`kill -9`, etc). rc alone does not confirm which '
+                       + 'occurred; check dmesg/journalctl for an OOM kill before '
+                       + 'assuming this was the timeout' }}).
+              This is a PARTIAL APPLY, not a clean stop: apt-get may have been
+              terminated mid-unpack/mid-configure, so some packages can be fully
+              installed, some half-configured, and the package database may need
+              repair before any further apt/dpkg operation succeeds safely. This
+              host has NOT proceeded to reboot or post-check (that only happens
+              after this task). Before deciding what to do next, check on
+              {{ inventory_hostname }}: (1) whether an apt-get/dpkg process is
+              still running (2026-08-22 monnie incident: even a graceful Ansible
+              session stop left an orphaned apt-get behind — do not assume a
+              timeout-triggered TERM/KILL cleaned up any differently until you
+              have actually checked), (2) whether
+              /var/lib/dpkg/lock-frontend or /var/lib/apt/lists/lock is held by a
+              dead process, and (3) `dpkg --audit` / `dpkg -C` for a
+              half-configured package. Do not assume which of these applies —
+              check, then decide.
+              {{ ('Mutation lock ' ~ ubuntu_vm_full_upgrade_monnie_package_lock_dir ~
+                  ' is retained. 状態を確かめてから人が消す必要があります。実行中のlockは消さないでください。')
+                 if inventory_hostname == 'monnie' else '' }}
+
+        - name: Notify partial apply and retained mutation lock
+          when: inventory_hostname == 'monnie'
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../roles/common_slack/tasks/notify.yml"
+          vars:
+            slack_channel: patches
+            slack_status: error
+            slack_title: "[ubuntu_vm_full_upgrade] partial apply - {{ inventory_hostname }}"
+            slack_message: "{{ ubuntu_vm_full_upgrade_partial_apply_message }}"
+
+        - name: Stop after partial apply notification
+          ansible.builtin.fail:
+            msg: "{{ ubuntu_vm_full_upgrade_partial_apply_message }}"
+
+    - name: Fail if apt full-upgrade failed for a non-timeout reason
+      ansible.builtin.fail:
+        msg: >-
+          ubuntu_vm_full_upgrade: apt-get full-upgrade failed on
+          {{ inventory_hostname }} (rc={{ ubuntu_vm_full_upgrade_apply_result.rc }}).
+      when: ubuntu_vm_full_upgrade_apply_result.rc not in [0, 124, 137]
+
+  always:
+    - name: Release shared monitoring package lock before reboot judgement
+      ansible.builtin.file:
+        path: "{{ ubuntu_vm_full_upgrade_monnie_package_lock_dir }}"
+        state: absent
+      when:
+        - inventory_hostname == 'monnie'
+        - (ubuntu_vm_full_upgrade_apply_result | default({})).rc | default(0) not in [124, 137]
 
 - name: Check reboot-required flag (post-apply, authoritative — inspect prediction is non-authoritative)
   ansible.builtin.stat:

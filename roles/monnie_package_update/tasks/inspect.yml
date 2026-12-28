@@ -1,0 +1,184 @@
+---
+- name: Refresh package indexes except under check mode
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_setsid }}"
+      - -w
+      - "{{ monnie_package_update_timeout }}"
+      - "--kill-after={{ monnie_package_update_kill_after_seconds }}"
+      - "{{ monnie_package_update_download_timeout_seconds }}"
+      - "{{ monnie_package_update_apt_get }}"
+      - update
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Read installed package status and Debian version
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_timeout }}"
+      - "--kill-after={{ monnie_package_update_kill_after_seconds }}"
+      - "{{ monnie_package_update_observe_timeout_seconds }}"
+      - '{{ monnie_package_update_dpkg_query }}'
+      - '-W'
+      - '-f=${db:Status-Status}\t${Version}'
+      - '{{ monnie_package_update_spec.package }}'
+  register: monnie_package_update_installed
+  changed_when: false
+  check_mode: false
+
+- name: Require an installed package with a numeric upstream version
+  ansible.builtin.assert:
+    that:
+      - monnie_package_update_installed.stdout is match('^installed\t(?:[0-9]+:)?[0-9]+[.][0-9]+[.][0-9]+')
+    quiet: true
+
+- name: Read available package versions
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_timeout }}"
+      - "--kill-after={{ monnie_package_update_kill_after_seconds }}"
+      - "{{ monnie_package_update_observe_timeout_seconds }}"
+      - '{{ monnie_package_update_apt_cache }}'
+      - 'madison'
+      - '{{ monnie_package_update_spec.package }}'
+  register: monnie_package_update_madison
+  changed_when: false
+  check_mode: false
+
+- name: Initialize candidate selection from the installed version
+  ansible.builtin.set_fact:
+    monnie_package_update_current: "{{ monnie_package_update_installed.stdout.split()[1] }}"
+    monnie_package_update_available: >-
+      {{ monnie_package_update_madison.stdout |
+         regex_findall('(?m)^\s*' ~ monnie_package_update_spec.package ~ '\s*\|\s*([^\s|]+)\s*\|') | unique | list }}
+    monnie_package_update_outside: []
+    monnie_package_update_same_series: []
+
+- name: Extract upstream numeric series without Debian epoch or revision
+  ansible.builtin.set_fact:
+    monnie_package_update_series: >-
+      {{ ((monnie_package_update_current | regex_replace('^[0-9]+:', '') |
+           regex_search('^[0-9]+[.][0-9]+[.][0-9]+')).split('.'))[: monnie_package_update_spec.series_width] | join('.') }}
+    monnie_package_update_target: "{{ monnie_package_update_current }}"
+
+- name: Require repository data rather than treating an empty index as up to date
+  ansible.builtin.assert:
+    that: monnie_package_update_available | length > 0
+    fail_msg: No repository versions could be collected; refresh or repair package sources before continuing.
+    quiet: true
+
+- name: Require interpretable repository versions
+  ansible.builtin.assert:
+    that: item is match('^(?:[0-9]+:)?[0-9]+[.][0-9]+[.][0-9]+[A-Za-z0-9.+:~\-]*$')
+    fail_msg: Repository contains an uninterpretable upstream version; selection stopped.
+    quiet: true
+  loop: "{{ monnie_package_update_available }}"
+
+- name: Classify repository versions by upstream series
+  ansible.builtin.set_fact:
+    monnie_package_update_same_series: >-
+      {{ monnie_package_update_same_series + ([item] if monnie_package_update_item_series == monnie_package_update_series else []) }}
+    monnie_package_update_outside: "{{ monnie_package_update_outside + ([item] if monnie_package_update_item_series != monnie_package_update_series else []) }}"
+  vars:
+    monnie_package_update_item_series: >-
+      {{ ((item | regex_replace('^[0-9]+:', '') | regex_search('^[0-9]+[.][0-9]+[.][0-9]+')).split('.'))
+          [: monnie_package_update_spec.series_width] | join('.') }}
+  loop: "{{ monnie_package_update_available }}"
+
+- name: Select greatest Debian version in the installed series
+  ansible.builtin.include_tasks: select_version.yml
+  loop: "{{ monnie_package_update_same_series }}"
+  loop_control:
+    loop_var: monnie_package_update_candidate
+
+- name: Validate explicit version is present in the index
+  ansible.builtin.assert:
+    that: monnie_package_update_version in monnie_package_update_available
+    fail_msg: Explicit version is absent from apt-cache madison; no package changed.
+    quiet: true
+  when: monnie_package_update_version | length > 0
+
+- name: Use explicitly selected version including a deliberate series change
+  ansible.builtin.set_fact:
+    monnie_package_update_target: "{{ monnie_package_update_version }}"
+  when: monnie_package_update_version | length > 0
+
+- name: Compare target against installed using Debian version semantics
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_timeout }}"
+      - "--kill-after={{ monnie_package_update_kill_after_seconds }}"
+      - "{{ monnie_package_update_observe_timeout_seconds }}"
+      - '{{ monnie_package_update_dpkg }}'
+      - '--compare-versions'
+      - '{{ monnie_package_update_target }}'
+      - 'gt'
+      - '{{ monnie_package_update_current }}'
+  register: monnie_package_update_newer
+  failed_when: monnie_package_update_newer.rc not in [0, 1]
+  changed_when: false
+  check_mode: false
+
+- name: Require forward movement for update or a named inspection
+  ansible.builtin.assert:
+    that: monnie_package_update_newer.rc == 0
+    fail_msg: Target must be newer than installed. Use rollback to restore the last transaction.
+  when: (monnie_package_update_operation == 'update' and not monnie_package_update_if_available) or monnie_package_update_version | length > 0
+
+- name: Inspect hold list
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_timeout }}"
+      - "--kill-after={{ monnie_package_update_kill_after_seconds }}"
+      - "{{ monnie_package_update_observe_timeout_seconds }}"
+      - '{{ monnie_package_update_apt_mark }}'
+      - 'showhold'
+  register: monnie_package_update_holds
+  changed_when: false
+  check_mode: false
+
+- name: Require target is not held
+  ansible.builtin.assert:
+    that: monnie_package_update_spec.package not in monnie_package_update_holds.stdout_lines
+    fail_msg: Selected package is held; resolve the hold separately.
+
+- name: Simulate only the chosen upgrade
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_timeout }}"
+      - "--kill-after={{ monnie_package_update_kill_after_seconds }}"
+      - "{{ monnie_package_update_observe_timeout_seconds }}"
+      - "{{ monnie_package_update_apt_get }}"
+      - -s
+      - install
+      - --only-upgrade
+      - --no-install-recommends
+      - "{{ monnie_package_update_spec.package }}={{ monnie_package_update_target }}"
+  register: monnie_package_update_simulation
+  changed_when: false
+  check_mode: false
+  when: monnie_package_update_newer.rc == 0
+
+- name: Require exactly one Inst and no Remv or other package changes
+  ansible.builtin.assert:
+    that:
+      - monnie_package_update_simulation.stdout | regex_findall('(?m)^Inst ([^ :]+)(?::[^ ]+)? ') == [monnie_package_update_spec.package]
+      - monnie_package_update_simulation.stdout | regex_findall('(?m)^Remv ') | length == 0
+      - >-
+        monnie_package_update_simulation.stdout | regex_findall('(?m)^Conf ([^ :]+)(?::[^ ]+)? ') |
+        difference([monnie_package_update_spec.package]) | length == 0
+    fail_msg: Simulation would change other packages or remove packages; use monthly update judgement.
+  when: monnie_package_update_newer.rc == 0
+
+- name: Publish inspection result including all outside-series versions
+  ansible.builtin.set_fact:
+    monnie_package_update_outcome: "{{ 'update_available' if monnie_package_update_newer.rc == 0 else 'no_update_in_series' }}"
+
+- name: Display selected versions and simulation
+  ansible.builtin.debug:
+    msg:
+      current: "{{ monnie_package_update_current }}"
+      target: "{{ monnie_package_update_target }}"
+      outside_series: "{{ monnie_package_update_outside }}"
+      simulation: "{{ 'one package, no removal' if monnie_package_update_newer.rc == 0 else 'not needed' }}"
+      index: "{{ 'existing index (--check; not refreshed)' if ansible_check_mode else 'refreshed' }}"

@@ -1,0 +1,19 @@
+---
+- name: Notify patches through the existing common Slack channel mapping
+  ansible.builtin.include_tasks: "{{ role_path }}/../common_slack/tasks/notify.yml"
+  vars:
+    slack_channel: patches
+    slack_status: "{{ 'error' if monnie_package_update_failed else 'info' }}"
+    slack_title: "[monnie_package_update] {{ monnie_package_update_product }} {{ monnie_package_update_outcome }}"
+    slack_message: |
+      製品: {{ monnie_package_update_product }} / 操作: {{ monnie_package_update_operation }}{{ ' (--check: 未適用)' if ansible_check_mode else '' }}
+      版（更新前）: {{ monnie_package_update_current | default(monnie_package_update_state.previous_version | default('未取得')) }}
+      版（適用先）: {{ monnie_package_update_target | default(monnie_package_update_state.previous_version | default('未取得')) }}
+      結果: {{ monnie_package_update_outcome }} / 状態: {{ monnie_package_update_state.phase | default('未作成') }}
+      動作確認: {{ '版一致・unit active・製品別確認に合格' if monnie_package_update_state.phase | default('') in ['verified', 'rolled_back'] else '未完了または未実施' }}
+      {{ '復帰版: ' ~ monnie_package_update_state.previous_version if monnie_package_update_state.phase | default('') == 'rolled_back' else '' }}
+      系列外の版: {{ monnie_package_update_outside | default([]) | join(', ') or 'なし / 未取得' }}
+      巻き込み検査: {{ '対象1件・削除なし' if monnie_package_update_simulation is defined and monnie_package_update_newer.rc | default(1) == 0 else '未実施 / 更新なし' }}
+      {{ monnie_package_update_diagnostic }}
+      {{ 'lockを保持: ' ~ monnie_package_update_lock_dir ~ '。状態を確かめてから人が消す必要があります。' if monnie_package_update_keep_lock else '' }}
+      {{ 'ダッシュボードを1枚開いて表示を確かめる。' if monnie_package_update_product == 'grafana' else '' }}

@@ -8,9 +8,9 @@
 homelabのUbuntu nodeに対するpatch運用方針を定義する。
 
 <!-- UV-002 -->
-Ubuntu nodeはUbuntu Proによる自動patch適用を基本とする。
+Ubuntu nodeはUbuntu Proによる自動patch適用を基本とする。monnieの監視製品は、UV-096の範囲で週次のjobも当てる。
 
-Ansibleの役割はpatch適用そのものではなく、次の範囲に限定する。
+Ansibleの役割はpatch適用そのものではなく、基本として次の範囲に限定する。例外はUV-096の週次のjobである。
 
 <!-- UV-003 -->
 - nodeの特性に応じたreboot timingを制御する。
@@ -57,7 +57,7 @@ non-apt productの初期対象は`monnie`へmanual installされたPrometheusだ
 
 ## 3. 対応するPlaybook
 
-次の5入口を本Policyに関連する索引として列挙する。列挙自体は変更操作の許可を意味せず、実行可否は本Policyの各UV規範、playbook先頭のtester-gate、入力gateをすべて満たす場合に限る。
+次の7入口を本Policyに関連する索引として列挙する。列挙自体は変更操作の許可を意味せず、実行可否は本Policyの各UV規範、playbook先頭のtester-gate、入力gateをすべて満たす場合に限る。
 
 | Playbook | Policy上の役割 |
 |---|---|
@@ -66,6 +66,8 @@ non-apt productの初期対象は`monnie`へmanual installされたPrometheusだ
 | `ubuntu_nightly.yml` | 方針1 VMのreboot lifecycleに従属する条件付きrebootとpost-check |
 | `ubuntu_vm_full_upgrade.yml` | monthly read-only判定と確認付きsingle-node manual apply |
 | `prometheus_update_check.yml` | non-apt Prometheusの確認・manual update・rollbackの専用入口。UV-035〜UV-039が許可・禁止境界を定める |
+| `monnie_package_update.yml` | monnieの監視製品(Grafana / Loki / Alloy / unpoller)を1製品ずつ確認・update・rollbackする入口。UV-096が範囲を定める |
+| `monitoring_weekly_update.yml` | UV-096の「承認なしで当てる範囲」を、人の承認なしに1製品ずつ当てる週次の入口。UV-097が条件を定める |
 
 `prometheus_update_check.yml`はmonnieのnon-apt Prometheusを対象に、`prometheus_update_check_operation=inspect|update|rollback`を1本のplaybookで扱う。
 
@@ -93,14 +95,15 @@ healthcheck playbookはmanualで単体実行してよい。
 | 動くもの | 系統内のリビジョン・シリアル番号 | バージョン(系統を跨ぐ) |
 | aptの担い手 | Ubuntu Pro / unattended-upgradesが当てる。**その対象外はmonthly full-upgradeへ回る**(UV-018) | monthly full-upgrade |
 | apt以外の担い手 | 週次に機械が検知する(UV-035〜UV-038) | monthlyの判定で提示する |
+| monnieの監視製品(UV-096) | 表の範囲は週次のjobが当てる | 人が承認して当てる |
 
 **aptはこの2つのレーンに跨がる。** Ubuntu Pro / unattended-upgradesが当てない通常更新はmonthlyへ回るため、apt側は周期だけでレーンを決められない。
 
 <!-- UV-086 -->
-**Ubuntu Pro / unattended-upgradesが対象とするaptのアップデートは、人の判断を経ずに当たる。** Semaphoreは関与しない。**その対象外のapt更新はmonthly full-upgradeへ回り、適用は人が行う**(UV-018、UV-085)。人が承認したapplyをOperatorが起動する形も、人が行う適用に含む(UV-095)。**apt以外のアップデートは機械が検知するところまでとし、適用は人がnamespaced operationを明示して行う**(UV-035〜UV-038)。
+**Ubuntu Pro / unattended-upgradesが対象とするaptのアップデートは、人の判断を経ずに当たる。** この経路にSemaphoreは関与しない。**その対象外のapt更新はmonthly full-upgradeへ回り、適用は人が行う**(UV-018、UV-085)。人が承認したapplyをOperatorが起動する形も、人が行う適用に含む(UV-095)。**例外として、UV-096の表に載せた製品は、表の「承認なしで当てる範囲」の版を、週次のjobが当てる**(UV-097)。表に載せていないapt以外のプロダクトのアップデートは、機械が検知するところまでとし、適用は人がnamespaced operationを明示して行う。
 
 <!-- UV-087 -->
-**アップグレードの採否と適用する版の指定は人が行う。** 機械は検知して提示するところまでとし、**「上げるべき」を表すStatusを持たない。** 系統を移すかどうかを機械に判定させない。
+**アップグレードの採否と適用する版の指定は人が行う。** 製品ごとの系統の幅はUV-096が定める。機械は検知して提示するところまでとし、**「上げるべき」を表すStatusを持たない。** 系統を移すかどうかを機械に判定させない。
 
 <!-- UV-088 -->
 **アップデートの検知は、運用中の系統の中だけを見る。系統外の版を、週次の通知に出さない。**
@@ -108,7 +111,24 @@ healthcheck playbookはmanualで単体実行してよい。
 系統が古びたことは、アップグレード側の判定が示す。
 
 <!-- UV-089 -->
-**apt以外のプロダクトが運用する系統は、明示された値で持つ。** release本文などの自由文から系統の性質を判定しない。系統に該当する版が1件も無い場合は、更新なしと区別できる状態として扱う。
+**apt以外のプロダクトが運用する系統は、明示された値で持つ。** UV-096の製品の系統の幅も、表の正本欄に挙げた値で持つ。release本文などの自由文から系統の性質を判定しない。系統に該当する版が1件も無い場合は、更新なしと区別できる状態として扱う。
+
+<!-- UV-096 -->
+**monnieの監視製品の版の上げ方は、製品ごとに次の表で定める。** マイナーはセキュリティ対応として上げ、メジャーは破壊的な変更を想定して確認の上で上げる。Grafanaだけは、マイナーも確認の側に置く。「承認なしで当てる範囲」は、週次のjob(`monitoring_weekly_update.yml`)が当てる。「承認の後で当てる範囲」は、UV-098で当てる。**表に無いパッケージは、今までどおりmonthly full-upgradeで扱う。**
+
+| 製品 | 承認なしで当てる範囲 | 承認の後で当てる範囲 | 系統の幅の正本 |
+|---|---|---|---|
+| Loki / Alloy / unpoller(apt) | 同じメジャーの中(マイナーを含む) | メジャー | `roles/monnie_package_update/defaults/main.yml` |
+| Grafana(apt) | 同じマイナーの中 | マイナーとメジャー | 同上 |
+| Prometheus(apt管理外) | 運用中の長期サポート系統の中 | 次の長期サポート系統 | `roles/prometheus_update_check/defaults/main.yml` |
+
+**UniFiダッシュボードの上流の版は、自動では取り込まない。** 取り込むかどうかは、毎回人が決める。
+
+<!-- UV-097 -->
+**週次のjobは、UV-096の表の製品を1つずつ当てる。** 当てる前に、Proxmoxの週次パッチとmonthly full-upgradeのapplyが動いていないこと、Proxmoxの週次パッチが直近24時間に失敗していないことを、Semaphoreの履歴で確かめる。**確かめられないときは、何も当てずに見送る。** 1製品が失敗しても、自動で戻して動作を確かめられたとき、または当てる前に失敗してserviceの起動を確かめられたときは、残りの製品を続ける。それ以外の失敗では、残りを見送る。
+
+<!-- UV-098 -->
+**UV-096の「承認の後で当てる範囲」の版は、Yoshinobuが承認する前に当てない。** 起動の経路はEXEC-060に従う。
 
 ### Statusとreason
 
@@ -270,7 +290,7 @@ monitoring healthcheck(`monitoring_healthcheck.yml`)は日次で自動実行す�
 monthly判定の通知にはinstall、remove、phasing保留の件数とpackage別versionを表示する。
 
 <!-- UV-028 -->
-non-apt updateありの場合はcurrentからlatestへの変化とmanual updateが必要であることを通知し、reportへ保存する。
+non-apt updateありの場合はcurrentからlatestへの変化を通知し、reportへ保存する。UV-096の「承認なしで当てる範囲」に無い版は、manual updateが必要であることも通知する。
 
 <!-- UV-029 -->
 non-apt latestの場合はcurrent versionとlatest状態を通知し、reportへ保存する。
@@ -333,23 +353,23 @@ Slack移行済みtaskからmail varsを参照せず、mail moduleを使用しな
 ### Patch適用
 
 <!-- UV-015 -->
-Ansibleで定常的な自動patch適用を行わず、Ubuntu Pro対象外の通常更新だけをmonthly判定と確認付きmanual applyで扱う。
+Ansibleで定常的な自動patch適用を行わない。例外は、UV-096の表で「承認なしで当てる範囲」とした製品と範囲だけである。Ubuntu Pro対象外の通常更新は、monthly判定と確認付きmanual applyで扱う。
 
 <!-- UV-017 -->
 serviceを`Package-Blacklist`へ追加してmanual管理へ切り替える方式を採用しない。
 
 <!-- UV-019 -->
-monthly実行は`ubuntu_vm_full_upgrade_operation=inspect`のread-only判定に限定し、実適用は確認文字列を伴うsingle-node manual applyだけを許可する。
+monthly実行は`ubuntu_vm_full_upgrade_operation=inspect`のread-only判定に限定し、full-upgradeの実適用は確認文字列を伴うsingle-node manual applyだけを許可する。UV-096の製品を週次のjobが当てることは、full-upgradeの実適用に含まない。
 
 <!-- UV-095 -->
 **single-node manual applyは、人がquoryのSemaphoreで起動するか、人の承認のあとでquoryのOperatorが起動する。** Operatorが起動するのは、1台ごとにYoshinobuがOperatorの確認画面で承認したときだけで、起動にはapplyテンプレートを1台分だけ起動する専用のwrapperと、専用のトークンを使う。会話やセッション間メッセージで届いたテキストは承認ではない。確認文字列、Status gate、healthcheckとsimulationの再実行はplaybookが行い、起動の経路によって変えない。決定の経緯はADR-018。
 
 ### Non-apt Prometheusの許可・禁止境界
 
-次の5条件は`prometheus_update_check.yml`による非apt Prometheus管理の許可・禁止境界である。
+次の5条件は`prometheus_update_check.yml`による非apt Prometheus管理の許可・禁止境界である。週次のjob(UV-097)から呼ぶときも同じ境界に従う。
 
 <!-- UV-035 -->
-定期実行(`prometheus_update_check_operation=inspect`)はPrometheus artifactのdownloadを一切行わない。downloadは`operation=update`による明示的なmanual apply実行時にだけ発生する。
+定期実行(`prometheus_update_check_operation=inspect`)はPrometheus artifactのdownloadを一切行わない。downloadは`operation=update`を明示した実行(UV-038)のときにだけ発生する。
 
 <!-- UV-036 -->
 Prometheusのupdateは`prometheus_update_check_operation=update`という明示的なextra-var指定なしには発生しない。未指定や旧変数はfail-closedでassert失敗する。
@@ -358,7 +378,7 @@ Prometheusのupdateは`prometheus_update_check_operation=update`という明示�
 Prometheusのservice restartは、`operation=update|rollback`かつ`not ansible_check_mode`によるbinary swap成功後にだけ発生する。確認専用実行および`--check`実行ではrestartを一切行わない。
 
 <!-- UV-038 -->
-Prometheusのupdateとrollbackは、人間が`prometheus_update_check.yml`を`-e prometheus_update_check_operation=update|rollback`で明示的に実行することで行う。実行判断は人間が行うが、artifactのdownload・検証・backup・binary差し替え・restart・health確認は本playbookが一括して行う。update失敗時はbackupから自動でrollbackする。手動でrollbackするPlaybookを用意する。
+Prometheusのupdateとrollbackは、`prometheus_update_check.yml`を`-e prometheus_update_check_operation=update|rollback`で明示的に実行することで行う。実行するのは人か、UV-096の「承認なしで当てる範囲」で`operation=update`を渡す週次のjob(UV-097)である。それ以外の実行判断は人間が行うが、artifactのdownload・検証・backup・binary差し替え・restart・health確認は本playbookが一括して行う。update失敗時はbackupから自動でrollbackする。手動でrollbackするPlaybookを用意する。
 
 <!-- UV-039 -->
 `ubuntu_vm_full_upgrade_operation=apply`のapt full-upgrade適用経路(`ubuntu_vm_full_upgrade.yml`)ではnon-apt Prometheusのcheckを実行しない。
@@ -382,3 +402,4 @@ Prometheusのupdateとrollbackは、人間が`prometheus_update_check.yml`を`-e
 | 2026-12-12 | UV-095を新設し、single-node manual applyの起動を、人の承認のあとでquoryのOperatorが行えるようにした(Yoshinobu決定、ADR-018)。UV-086に、その形も人が行う適用に含むことを足した。承認は1台ごとに人が行い、playbookのgateは変えていない |
 | 2026-12-20 | UV-048を「方針2 nodeを`ubuntu_nightly.yml`の自動適用と固定時刻rebootの対象にしない」へ狭め、UV-053を、月次full-upgradeが方針2 nodeを点検と確認付きmanual applyの対象に含める形へ改めた(Yoshinobu決定)。旧文は他の4 Policyが定めるansy / quoryの監視・管理と、本Policy §3の対応playbookの列挙と両立していなかった |
 | 2026-12-20 | UV-066にpost-checkの`WARNING`を加え、UV-076にnightlyのreboot後post-checkが`WARNING`のときの行(`#alerts` / `warning`)を足した。実装はWARNINGを`ok`として送っていたので、実装をUV-076に合わせて直した(Yoshinobu決定)。案件記録: `docs/ai/reviews/policy_audit_small_bundle/` |
+| 2026-12-28 | UV-096〜UV-098を新設し、monnieの監視製品の版の上げ方を製品ごとの表で定めた(Yoshinobu決定)。Grafanaだけをマイナーも確認の側に置いたのは、Grafanaのマイナー更新でUniFiダッシュボードが描画できなくなった前例による。表の「承認なしで当てる範囲」を週次のjobが当てる例外を、UV-002 / UV-015 / UV-019 / UV-028 / UV-035 / UV-038 / UV-085 / UV-086に足した。UV-087 / UV-089に、系統の幅をUV-096が定めることを足した。§3の索引に`monnie_package_update.yml`と`monitoring_weekly_update.yml`を足した。案件記録: `docs/ai/reviews/monnie_package_update/` |

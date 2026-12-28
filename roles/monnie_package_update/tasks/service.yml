@@ -1,0 +1,35 @@
+---
+- name: Run bounded service action
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_timeout }}"
+      - "--kill-after={{ monnie_package_update_kill_after_seconds }}"
+      - "{{ monnie_package_update_service_timeout_seconds }}"
+      - "{{ monnie_package_update_systemctl }}"
+      - "{{ monnie_package_update_service_action }}"
+      - "{{ monnie_package_update_spec.unit }}"
+  changed_when: true
+
+- name: Observe unit state after service action
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_timeout }}"
+      - "--kill-after={{ monnie_package_update_kill_after_seconds }}"
+      - "{{ monnie_package_update_observe_timeout_seconds }}"
+      - "{{ monnie_package_update_systemctl }}"
+      - is-active
+      - "{{ monnie_package_update_spec.unit }}"
+  register: monnie_package_update_service_state
+  changed_when: false
+  failed_when: false
+
+- name: Require the exact expected unit state
+  ansible.builtin.assert:
+    that:
+      - monnie_package_update_service_state.stdout | trim == ('inactive' if monnie_package_update_service_action == 'stop' else 'active')
+      - monnie_package_update_service_state.rc == (3 if monnie_package_update_service_action == 'stop' else 0)
+    quiet: true
+
+- name: Remember the confirmed service state for failure notification
+  ansible.builtin.set_fact:
+    monnie_package_update_service_stopped: "{{ monnie_package_update_service_action == 'stop' }}"

@@ -1,0 +1,10 @@
+---
+- name: Advance the in-memory transaction phase
+  ansible.builtin.set_fact:
+    monnie_package_update_state: "{{ monnie_package_update_state | combine({'phase': monnie_package_update_phase}) }}"
+
+- name: Persist transaction atomically
+  ansible.builtin.copy:
+    content: "{{ monnie_package_update_state | to_nice_json }}\n"
+    dest: "{{ monnie_package_update_state_path }}"
+    mode: '0600'

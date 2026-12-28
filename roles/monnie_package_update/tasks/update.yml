@@ -1,0 +1,207 @@
+---
+- name: Start a fresh transaction with a unique identity
+  ansible.builtin.set_fact:
+    monnie_package_update_transaction: "{{ monnie_package_update_invocation }}"
+    monnie_package_update_apply_entered: false
+    monnie_package_update_stop_attempted: false
+
+- name: Create product transaction storage
+  ansible.builtin.file:
+    path: "{{ monnie_package_update_state_dir }}/{{ monnie_package_update_product }}/{{ monnie_package_update_transaction }}"
+    state: directory
+    mode: '0700'
+
+- name: Initialize transaction metadata
+  ansible.builtin.set_fact:
+    monnie_package_update_state:
+      product: "{{ monnie_package_update_product }}"
+      transaction_id: "{{ monnie_package_update_transaction }}"
+      previous_version: "{{ monnie_package_update_current }}"
+      target_version: "{{ monnie_package_update_target }}"
+      backup_dir: "{{ monnie_package_update_state_dir }}/{{ monnie_package_update_product }}/{{ monnie_package_update_transaction }}"
+      deb_path: ""
+      db_path: ""
+      db_transaction_id: ""
+
+- name: Record started state
+  ansible.builtin.include_tasks: state.yml
+  vars:
+    monnie_package_update_phase: started
+
+- name: Back up before entering the package mutation phase
+  block:
+    - name: Preserve the previous package
+      ansible.builtin.include_tasks: download.yml
+      vars:
+        monnie_package_update_download_dir: "{{ monnie_package_update_state.backup_dir }}/previous"
+        monnie_package_update_download_version: "{{ monnie_package_update_state.previous_version }}"
+
+    - name: Record the archived package
+      ansible.builtin.set_fact:
+        monnie_package_update_state: "{{ monnie_package_update_state | combine({'deb_path': monnie_package_update_download_deb}) }}"
+
+    - name: Record backed up package state
+      ansible.builtin.include_tasks: state.yml
+      vars:
+        monnie_package_update_phase: backed_up
+
+    - name: Remember stop attempt before invoking systemctl
+      ansible.builtin.set_fact:
+        monnie_package_update_stop_attempted: true
+      when: monnie_package_update_product == 'grafana'
+
+    - name: Stop Grafana and confirm it is stopped before copying SQLite
+      ansible.builtin.include_tasks: service.yml
+      vars:
+        monnie_package_update_service_action: stop
+      when: monnie_package_update_product == 'grafana'
+
+    - name: Persist stopped service state
+      ansible.builtin.include_tasks: state.yml
+      vars:
+        monnie_package_update_phase: service_stopped
+      when: monnie_package_update_product == 'grafana'
+
+    - name: Preserve the matching database
+      ansible.builtin.include_tasks: copy_db.yml
+      vars:
+        monnie_package_update_db_source: "{{ monnie_package_update_grafana_db }}"
+        monnie_package_update_db_destination: "{{ monnie_package_update_state.backup_dir }}/grafana.db"
+      when: monnie_package_update_product == 'grafana'
+
+    - name: Bind database backup to this transaction
+      ansible.builtin.set_fact:
+        monnie_package_update_state: >-
+          {{ monnie_package_update_state | combine({'db_path': monnie_package_update_state.backup_dir ~ '/grafana.db',
+             'db_transaction_id': monnie_package_update_state.transaction_id}) }}
+      when: monnie_package_update_product == 'grafana'
+
+    - name: Hash transaction artifacts without reading their contents into logs
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        checksum_algorithm: sha256
+      loop: "{{ [monnie_package_update_state.deb_path] + ([monnie_package_update_state.db_path] if monnie_package_update_product == 'grafana' else []) }}"
+      register: monnie_package_update_backup_hashes
+
+    - name: Bind artifact hashes into transaction metadata
+      ansible.builtin.set_fact:
+        monnie_package_update_state: >-
+          {{ monnie_package_update_state | combine({'deb_sha256': monnie_package_update_backup_hashes.results[0].stat.checksum,
+             'db_sha256': monnie_package_update_backup_hashes.results[1].stat.checksum if monnie_package_update_product == 'grafana' else ''}) }}
+
+    - name: Write immutable backup manifest before any install
+      ansible.builtin.copy:
+        content: "{{ monnie_package_update_state | to_nice_json }}\n"
+        dest: "{{ monnie_package_update_state.backup_dir }}/manifest.json"
+        mode: '0600'
+
+    - name: Keep one complete backup generation before entering apt
+      ansible.builtin.include_tasks: prune.yml
+
+    - name: Record apply started before invoking apt
+      ansible.builtin.include_tasks: state.yml
+      vars:
+        monnie_package_update_phase: apply_started
+
+    - name: Mark package mutation boundary
+      ansible.builtin.set_fact:
+        monnie_package_update_apply_entered: true
+
+    - name: Install the selected exact package version
+      ansible.builtin.include_tasks: install.yml
+      vars:
+        monnie_package_update_restoring: false
+        monnie_package_update_install_source: "{{ monnie_package_update_spec.package }}={{ monnie_package_update_target }}"
+
+    - name: Record applied state
+      ansible.builtin.include_tasks: state.yml
+      vars:
+        monnie_package_update_phase: applied
+
+  rescue:
+    - name: Restore service availability when failure preceded apt
+      when: not monnie_package_update_apply_entered
+      block:
+        - name: Start and confirm the original service after a stop attempt
+          ansible.builtin.include_tasks: service.yml
+          vars:
+            monnie_package_update_service_action: start
+          when: monnie_package_update_stop_attempted
+        - name: Observe active service before classifying a safe pre-apply failure
+          ansible.builtin.command:
+            argv:
+              - "{{ monnie_package_update_timeout }}"
+              - "--kill-after={{ monnie_package_update_kill_after_seconds }}"
+              - "{{ monnie_package_update_observe_timeout_seconds }}"
+              - "{{ monnie_package_update_systemctl }}"
+              - is-active
+              - "{{ monnie_package_update_spec.unit }}"
+          register: monnie_package_update_abort_service
+          changed_when: false
+        - name: Require active before authorizing continuation
+          ansible.builtin.assert:
+            that: monnie_package_update_abort_service.stdout | trim == 'active'
+        - name: Mark this pre-apply failure safe to continue
+          ansible.builtin.set_fact:
+            monnie_package_update_before_apply_safe: true
+      always:
+        - name: Mark a pre-apply abort even if original service cannot start
+          ansible.builtin.include_tasks: state.yml
+          vars:
+            monnie_package_update_phase: aborted
+        - name: Mark abort as belonging to this invocation
+          ansible.builtin.set_fact:
+            monnie_package_update_current_aborted: true
+
+    - name: Propagate preparation or package installation failure
+      ansible.builtin.fail:
+        msg: Preparation or apt failed; no automatic package overlay attempted.
+
+# Restart failures belong to the same recovery path as failed health checks.
+- name: Start the new version and verify actual product behavior
+  block:
+    - name: Record the beginning of the verification journal window
+      ansible.builtin.command:
+        argv: ["{{ monnie_package_update_date }}", '+%s']
+      register: monnie_package_update_host_clock
+      changed_when: false
+
+    - name: Retain target host epoch for journal and Loki queries
+      ansible.builtin.set_fact:
+        monnie_package_update_health_epoch: "{{ monnie_package_update_host_clock.stdout | trim }}"
+
+    - name: Explicitly restart the upgraded unit
+      ansible.builtin.include_tasks: service.yml
+      vars:
+        monnie_package_update_service_action: restart
+
+    - name: Verify the new product
+      ansible.builtin.include_tasks: health.yml
+      vars:
+        monnie_package_update_expected_version: "{{ monnie_package_update_state.target_version }}"
+
+    - name: Record verified state
+      ansible.builtin.include_tasks: state.yml
+      vars:
+        monnie_package_update_phase: verified
+
+    - name: Record update success
+      ansible.builtin.set_fact:
+        monnie_package_update_outcome: verified
+
+  rescue:
+    - name: Record failed forward verification
+      ansible.builtin.set_fact:
+        monnie_package_update_failed: true
+        monnie_package_update_diagnostic: New version failed restart or health checks; automatic rollback attempted.
+
+    - name: Restore and verify the previous version
+      ansible.builtin.include_tasks: rollback.yml
+
+    - name: Record successful recovery after failed forward verification
+      ansible.builtin.set_fact:
+        monnie_package_update_diagnostic: New version failed restart or health checks; previous version restored and verified.
+
+    - name: Report forward failure even after a successful automatic rollback
+      ansible.builtin.fail:
+        msg: New version failed verification; previous version restored and verified.

@@ -1,0 +1,52 @@
+---
+- name: Generate a unique marker for each verification attempt
+  ansible.builtin.set_fact:
+    monnie_package_update_marker: "monnie-package-update-{{ lookup('pipe', 'cat /proc/sys/kernel/random/uuid') }}"
+
+- name: Send the marker to the journal at warning priority
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_timeout }}"
+      - "--kill-after={{ monnie_package_update_kill_after_seconds }}"
+      - "{{ monnie_package_update_observe_timeout_seconds }}"
+      - '{{ monnie_package_update_logger }}'
+      - '--priority'
+      - 'user.warning'
+      - '--tag'
+      - 'monnie-package-update'
+      - '--'
+      - '{{ monnie_package_update_marker }}'
+  vars:
+    ansible_no_target_syslog: true
+  changed_when: true
+
+- name: Require the actual marker line from the journal stream in Loki
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_curl }}"
+      - --fail
+      - --write-out
+      - "\n%{http_code}"
+      - --silent
+      - --show-error
+      - --noproxy
+      - '*'
+      - --max-time
+      - "{{ monnie_package_update_http_timeout_seconds }}"
+      - >-
+        {{ monnie_package_update_loki_query_url }}?{{ {'query': monnie_package_update_loki_stream ~ ' |= ' ~ (monnie_package_update_marker | to_json),
+           'start': monnie_package_update_health_epoch ~ '000000000', 'direction': 'forward', 'limit': '100'} | urlencode }}
+  vars:
+    ansible_no_target_syslog: true
+  register: monnie_package_update_loki_arrival
+  changed_when: false
+  until: >-
+    monnie_package_update_loki_arrival.rc == 0 and
+    monnie_package_update_loki_arrival.stdout_lines | last | default('') == '200' and
+    (monnie_package_update_loki_arrival.stdout.rsplit('\n', 1)[0] | from_json).status | default('') == 'success' and
+    (monnie_package_update_loki_arrival.stdout.rsplit('\n', 1)[0] | from_json).data.resultType | default('') == 'streams' and
+    (monnie_package_update_loki_arrival.stdout.rsplit('\n', 1)[0] | from_json).data.result |
+      map(attribute='values') | flatten | select('search', monnie_package_update_marker | regex_escape) | list | length > 0
+  retries: "{{ monnie_package_update_health_attempts | int - 1 }}"
+  delay: "{{ monnie_package_update_health_delay_seconds }}"
+  no_log: true

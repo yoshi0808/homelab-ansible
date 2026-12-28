@@ -1,0 +1,178 @@
+---
+- name: Read the installed version after restart
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_timeout }}"
+      - "--kill-after={{ monnie_package_update_kill_after_seconds }}"
+      - "{{ monnie_package_update_observe_timeout_seconds }}"
+      - '{{ monnie_package_update_dpkg_query }}'
+      - '-W'
+      - '-f=${db:Status-Status}\t${Version}'
+      - '{{ monnie_package_update_spec.package }}'
+  changed_when: false
+  register: monnie_package_update_health_installed
+
+- name: Require installed status and exact Debian package version
+  ansible.builtin.assert:
+    that: monnie_package_update_health_installed.stdout == 'installed\t' ~ monnie_package_update_expected_version
+    quiet: true
+
+- name: Derive upstream version for product API checks
+  ansible.builtin.set_fact:
+    monnie_package_update_expected_upstream: "{{ (monnie_package_update_expected_version | regex_replace('^[0-9]+:', '')).split('-')[0] }}"
+
+- name: Check Grafana database health and running upstream version
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_curl }}"
+      - --fail
+      - --write-out
+      - "\n%{http_code}"
+      - --silent
+      - --show-error
+      - --noproxy
+      - '*'
+      - --max-time
+      - "{{ monnie_package_update_http_timeout_seconds }}"
+      - "{{ monnie_package_update_grafana_health_url }}"
+  register: monnie_package_update_grafana_health
+  changed_when: false
+  until: >-
+    monnie_package_update_grafana_health.rc == 0 and
+    monnie_package_update_grafana_health.stdout_lines | last | default('') == '200' and
+    (monnie_package_update_grafana_health.stdout.rsplit('\n', 1)[0] | from_json).database | default('') == 'ok' and
+    (monnie_package_update_grafana_health.stdout.rsplit('\n', 1)[0] | from_json).version | default('') == monnie_package_update_expected_upstream
+  retries: "{{ monnie_package_update_health_attempts | int - 1 }}"
+  delay: "{{ monnie_package_update_health_delay_seconds }}"
+  no_log: true
+  when: monnie_package_update_product == 'grafana'
+
+- name: Read Grafana journal since this restart without exposing journal content
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_timeout }}"
+      - "--kill-after={{ monnie_package_update_kill_after_seconds }}"
+      - "{{ monnie_package_update_observe_timeout_seconds }}"
+      - "{{ monnie_package_update_journalctl }}"
+      - -u
+      - "{{ monnie_package_update_spec.unit }}"
+      - "--since=@{{ monnie_package_update_health_epoch }}"
+      - --no-pager
+      - -o
+      - cat
+  register: monnie_package_update_grafana_journal
+  changed_when: false
+  no_log: true
+  when: monnie_package_update_product == 'grafana'
+
+- name: Require no provisioning errors in the post-restart journal
+  ansible.builtin.assert:
+    that: >-
+      monnie_package_update_grafana_journal.stdout_lines | select('search', '(?i)provision') |
+      select('search', '(?i)(error|fatal)') | list | length == 0
+    fail_msg: Grafana provisioning errors observed after restart; journal contents suppressed.
+    quiet: true
+  no_log: true
+  when: monnie_package_update_product == 'grafana'
+
+- name: Check Loki buildinfo version while leaving the known ready endpoint unused
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_curl }}"
+      - --fail
+      - --write-out
+      - "\n%{http_code}"
+      - --silent
+      - --show-error
+      - --noproxy
+      - '*'
+      - --max-time
+      - "{{ monnie_package_update_http_timeout_seconds }}"
+      - "{{ monnie_package_update_loki_buildinfo_url }}"
+  register: monnie_package_update_loki_health
+  changed_when: false
+  until: >-
+    monnie_package_update_loki_health.rc == 0 and
+    monnie_package_update_loki_health.stdout_lines | last | default('') == '200' and
+    (monnie_package_update_loki_health.stdout.rsplit('\n', 1)[0] | from_json).version | default('') == monnie_package_update_expected_upstream
+  retries: "{{ monnie_package_update_health_attempts | int - 1 }}"
+  delay: "{{ monnie_package_update_health_delay_seconds }}"
+  no_log: true
+  when: monnie_package_update_product == 'loki'
+
+- name: Check Alloy HTTP readiness
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_curl }}"
+      - --fail
+      - --write-out
+      - "\n%{http_code}"
+      - --silent
+      - --show-error
+      - --noproxy
+      - '*'
+      - --max-time
+      - "{{ monnie_package_update_http_timeout_seconds }}"
+      - "{{ monnie_package_update_alloy_ready_url }}"
+  register: monnie_package_update_alloy_health
+  changed_when: false
+  until: >-
+    monnie_package_update_alloy_health.rc == 0 and
+    monnie_package_update_alloy_health.stdout_lines | last | default('') == '200'
+  retries: "{{ monnie_package_update_health_attempts | int - 1 }}"
+  delay: "{{ monnie_package_update_health_delay_seconds }}"
+  when: monnie_package_update_product == 'alloy'
+
+- name: Verify journal delivery through Alloy and Loki
+  ansible.builtin.include_tasks: loki_arrival.yml
+  when: monnie_package_update_product in ['loki', 'alloy']
+
+- name: Observe unpoller listening socket
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_timeout }}"
+      - "--kill-after={{ monnie_package_update_kill_after_seconds }}"
+      - "{{ monnie_package_update_observe_timeout_seconds }}"
+      - '{{ monnie_package_update_ss }}'
+      - '-H'
+      - '-ltn'
+      - 'sport'
+      - '='
+      - ':{{ monnie_package_update_unpoller_port }}'
+  register: monnie_package_update_unpoller_socket
+  changed_when: false
+  until: monnie_package_update_unpoller_socket.rc == 0 and monnie_package_update_unpoller_socket.stdout | trim | length > 0
+  retries: "{{ monnie_package_update_health_attempts | int - 1 }}"
+  delay: "{{ monnie_package_update_health_delay_seconds }}"
+  no_log: true
+  when: monnie_package_update_product == 'unpoller'
+
+- name: Require a healthy unifi-poller Prometheus target
+  ansible.builtin.command:
+    argv:
+      - "{{ monnie_package_update_curl }}"
+      - --fail
+      - --write-out
+      - "\n%{http_code}"
+      - --silent
+      - --show-error
+      - --noproxy
+      - '*'
+      - --max-time
+      - "{{ monnie_package_update_http_timeout_seconds }}"
+      - "{{ monnie_package_update_prometheus_targets_url }}"
+  register: monnie_package_update_prometheus_targets
+  changed_when: false
+  until: >-
+    monnie_package_update_prometheus_targets.rc == 0 and
+    monnie_package_update_prometheus_targets.stdout_lines | last | default('') == '200' and
+    (monnie_package_update_prometheus_targets.stdout.rsplit('\n', 1)[0] | from_json).status | default('') == 'success' and
+    (monnie_package_update_prometheus_targets.stdout.rsplit('\n', 1)[0] | from_json).data.activeTargets |
+      selectattr('labels.job', 'defined') | selectattr('labels.job', 'equalto', monnie_package_update_unpoller_job) | list | length > 0 and
+    (monnie_package_update_prometheus_targets.stdout.rsplit('\n', 1)[0] | from_json).data.activeTargets |
+      selectattr('labels.job', 'defined') | selectattr('labels.job', 'equalto', monnie_package_update_unpoller_job) |
+      rejectattr('health', 'equalto', 'up') | list | length == 0
+  retries: "{{ monnie_package_update_health_attempts | int - 1 }}"
+  delay: "{{ monnie_package_update_health_delay_seconds }}"
+  no_log: true
+  when: monnie_package_update_product == 'unpoller'

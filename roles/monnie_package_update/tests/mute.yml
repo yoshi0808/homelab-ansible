@@ -1,0 +1,6 @@
+---
+- name: Record fixture mute request locally
+  ansible.builtin.copy:
+    content: "{{ recovery_mute_minutes }}"
+    dest: "{{ lookup('env', 'MONNIE_FIXTURE_ROOT') }}/mute"
+    mode: '0600'
