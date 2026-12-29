@@ -11,7 +11,7 @@
 
 ## Now(進行中)
 
-**operator-runtimeを作業用コピーで直す仕組み(ADR-020改訂、`docs/ai/reviews/operator_prohibitions/`): 試験を隔離した環境の中で動かす形へ改め、quoryで確かめる段階**。設計と受入条件は同フォルダの `2026-12-29_003_test_isolation.md`、実装と確認の記録は `_004_implementation.md`。push後の作業は Operator が行う: `SEMI-SAFE: Operator test runner setup` を2回流し(2回目はchanged=0)、003の「quoryでOperatorが確かめ直すこと」を確かめる。結果が揃うまで、コピーで直す方法は使わない。
+**operator-runtimeを作業用コピーで直す仕組み(ADR-020改訂、`docs/ai/reviews/operator_prohibitions/`): 使い始めた。Operatorの次の起動の確かめを待つ段階**。quoryでの結果は `2026-12-29_005_live_results.md`(quory側の報告)。待つのは、Operatorが次に起動したとき、operator-runtimeの新しい `AGENTS.md` を読んで動くこと。確かめたらAuditorで閉じる。
 
 **Semaphore 2.20.23(`docs/ai/reviews/semaphore_upgrade_2_20/`): 観測の条件はそろった。証拠の取得 → Tester の判定 → Auditor で閉じる段階**。版上げ後に最初に失敗したジョブ semaphore-2328 / 2329(2026-12-20、Alloy setup)で bundle が作られ、どちらにも一次調査の結果がある(2026-12-26 に `bundle-list` / `investigation-list` で確認)。Coordinator が dispatch(`bundle-show`)で証拠を取り、Tester の判定を経て Auditor で閉じる(requirement R6 の表)。
 
