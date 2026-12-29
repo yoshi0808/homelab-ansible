@@ -11,6 +11,12 @@
 operator_test_runner_user: operator-test
 operator_test_runner_operator_user: yoshi
 operator_test_runner_operator_home: /home/yoshi
+# Operatorのホームを、ACLで通している既存のユーザー。ホームのモードを変える前と後に、
+# これらの実行権が効いていることを確かめる(tasks/home.yml)。
+operator_test_runner_home_traverse_users:
+  - recovery-exec
+  - incident-inspect
+  - dev-investigate
 
 # コピーと受け渡しのフォルダ。/srv/operator-work はrootのもの。
 operator_test_runner_work_root: /srv/operator-work

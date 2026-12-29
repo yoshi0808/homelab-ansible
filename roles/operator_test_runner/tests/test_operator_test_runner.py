@@ -441,6 +441,161 @@ class RunnerScript(unittest.TestCase):
         self.assertFalse(stale.exists())
 
 
+class HomeModeChange(unittest.TestCase):
+    """tasks/home.yml: only the others execute bit changes, and the ACL access of
+    the existing traversing users is checked before and after.
+
+    The assert expressions are evaluated with Jinja2 plus the two Ansible tests
+    they use (search, match), against fixture stat and getfacl outputs.
+    """
+
+    UIDS = {"recovery-exec": "991", "incident-inspect": "992", "dev-investigate": "993"}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tasks = yaml.safe_load((ROLE_DIR / "tasks" / "home.yml").read_text())
+        cls.env = jinja2.Environment(undefined=jinja2.StrictUndefined)
+        cls.env.tests["search"] = lambda v, pat: re.search(pat, v) is not None
+        cls.env.tests["match"] = lambda v, pat: re.match(pat, v) is not None
+        cls.env.filters["bool"] = bool
+
+    def task(self, name, tasks=None):
+        for t in tasks if tasks is not None else self.tasks:
+            if t["name"] == name:
+                return t
+            if "block" in t:
+                found = [x for x in t["block"] + t.get("rescue", []) if x["name"] == name]
+                if found:
+                    return found[0]
+        raise KeyError(name)
+
+    def holds(self, task_name, ctx, item=None):
+        conds = self.task(task_name)["ansible.builtin.assert"]["that"]
+        if item is not None:
+            ctx = dict(ctx, item=item)
+        return all(self.env.from_string("{{ (" + c.strip() + ") | bool }}").render(**ctx) == "True" for c in conds)
+
+    def acl(self, mask="--x", users=("991", "992", "993"), other="--x"):
+        lines = ["user::rwx"] + [f"user:{u}:--x" for u in users] + ["group::---", f"mask::{mask}", f"other::{other}"]
+        return {"stdout": "\n".join(lines), "stdout_lines": lines}
+
+    def items(self):
+        return [{"item": u, "ansible_facts": {"getent_passwd": {u: ["x", uid, "1"]}}} for u, uid in self.UIDS.items()]
+
+    def stat(self, xoth, uid=1000, gid=1000, xgrp=True):
+        return {"stat": {"exists": True, "isdir": True, "xoth": xoth, "uid": uid, "gid": gid,
+                         "xgrp": xgrp, "rgrp": False, "wgrp": False, "mode": "0711" if xoth else "0710"}}
+
+    def test_only_symbolic_others_execute_is_changed(self):
+        block = next(t for t in self.tasks if "block" in t)
+        changes = [x for x in block["block"] if "ansible.builtin.file" in x]
+        self.assertEqual(len(changes), 1)
+        f = changes[0]["ansible.builtin.file"]
+        self.assertEqual(f["mode"], "o-x")
+        for key in ("owner", "group", "recurse"):
+            self.assertNotIn(key, f)
+        self.assertIn("not ansible_check_mode", str(block["when"]))
+        # nothing outside the block writes
+        for t in self.tasks:
+            if "block" not in t:
+                self.assertFalse(any(k in t for k in ("ansible.builtin.file", "ansible.posix.acl")), t["name"])
+
+    def test_rescue_restores_the_recorded_mode_and_fails(self):
+        block = next(t for t in self.tasks if "block" in t)
+        restore, stop = block["rescue"]
+        self.assertEqual(restore["ansible.builtin.file"]["mode"], "{{ operator_test_runner_home_before.stat.mode }}")
+        self.assertIn("ansible.builtin.fail", stop)
+
+    def test_before_check_passes_when_all_users_have_effective_traverse(self):
+        ctx = {"operator_test_runner_home_acl_before": self.acl(), "operator_test_runner_operator_home": "/h"}
+        for it in self.items():
+            self.assertTrue(self.holds("Fail unless every traversing user can enter Operator's home before the change", ctx, it))
+
+    def test_before_check_fails_when_a_user_or_the_mask_lacks_x(self):
+        name = "Fail unless every traversing user can enter Operator's home before the change"
+        missing = {"operator_test_runner_home_acl_before": self.acl(users=("991", "992")), "operator_test_runner_operator_home": "/h"}
+        self.assertFalse(self.holds(name, missing, self.items()[2]))
+        masked = {"operator_test_runner_home_acl_before": self.acl(mask="---"), "operator_test_runner_operator_home": "/h"}
+        self.assertFalse(self.holds(name, masked, self.items()[0]))
+
+    def after_ctx(self, **over):
+        ctx = {
+            "operator_test_runner_operator_home": "/h",
+            "operator_test_runner_home_before": self.stat(True),
+            "operator_test_runner_home_after": self.stat(False),
+            "operator_test_runner_home_acl_before": self.acl(other="--x"),
+            "operator_test_runner_home_acl_after": self.acl(other="---"),
+        }
+        ctx.update(over)
+        return ctx
+
+    def test_after_check_passes_for_711_to_710(self):
+        self.assertTrue(self.holds("Fail unless only the others execute bit changed", self.after_ctx()))
+        for it in self.items():
+            self.assertTrue(self.holds("Fail unless every traversing user can still enter Operator's home", self.after_ctx(), it))
+
+    def test_after_check_fails_on_any_other_change(self):
+        name = "Fail unless only the others execute bit changed"
+        self.assertFalse(self.holds(name, self.after_ctx(operator_test_runner_home_after=self.stat(True))))
+        self.assertFalse(self.holds(name, self.after_ctx(operator_test_runner_home_after=self.stat(False, uid=0))))
+        self.assertFalse(self.holds(name, self.after_ctx(operator_test_runner_home_after=self.stat(False, xgrp=False))))
+        self.assertFalse(self.holds(name, self.after_ctx(operator_test_runner_home_acl_after=self.acl(mask="---", other="---"))))
+        self.assertFalse(self.holds(name, self.after_ctx(operator_test_runner_home_acl_after=self.acl(users=("991", "992"), other="---"))))
+        lost = self.after_ctx(operator_test_runner_home_acl_after=self.acl(mask="---", other="---"))
+        self.assertFalse(self.holds("Fail unless every traversing user can still enter Operator's home", lost, self.items()[0]))
+
+    def raw_acl(self, *lines):
+        return {"stdout": "\n".join(lines), "stdout_lines": list(lines)}
+
+    def test_effective_comments_and_default_entries_cannot_satisfy_the_checks(self):
+        name = "Fail unless every traversing user can enter Operator's home before the change"
+        item = self.items()[0]  # uid 991
+        cases = [
+            # entry present but masked out: the mask check fails
+            self.raw_acl("user::rwx", "user:991:rwx\t#effective:---", "group::---", "mask::---", "other::--x"),
+            # only a default entry for the user: no real entry
+            self.raw_acl("user::rwx", "group::---", "mask::--x", "other::--x", "default:user:991:--x"),
+            # default mask has x, the real mask does not
+            self.raw_acl("user::rwx", "user:991:--x\t#effective:---", "group::---", "mask::---", "other::--x",
+                         "default:mask::--x"),
+            # a uid that merely starts with the same digits
+            self.raw_acl("user::rwx", "user:9910:--x", "group::---", "mask::--x", "other::--x"),
+        ]
+        for acl in cases:
+            ctx = {"operator_test_runner_home_acl_before": acl, "operator_test_runner_operator_home": "/h"}
+            self.assertFalse(self.holds(name, ctx, item), acl["stdout"])
+
+    @unittest.skipUnless(shutil.which("setfacl") and shutil.which("getfacl"), "needs setfacl/getfacl")
+    def test_real_chmod_of_others_execute_keeps_acl_and_mask(self):
+        uid = os.getuid()
+        with tempfile.TemporaryDirectory() as d:
+            os.chmod(d, 0o711)
+            subprocess.run(["setfacl", "-m", f"u:{uid + 1}:--x", d], check=True)
+            os.chmod(d, 0o711)  # mask --x, others --x
+            before = subprocess.run(["getfacl", "--omit-header", "--absolute-names", "--numeric", d],
+                                    check=True, capture_output=True, text=True).stdout.splitlines()
+            mode = os.stat(d).st_mode
+            os.chmod(d, mode & ~0o001)  # what `mode: o-x` does: clear only others execute
+            after = subprocess.run(["getfacl", "--omit-header", "--absolute-names", "--numeric", d],
+                                   check=True, capture_output=True, text=True).stdout.splitlines()
+            self.assertEqual(oct(os.stat(d).st_mode & 0o777), "0o710")
+            self.assertIn("mask::--x", after)
+            self.assertIn(f"user:{uid + 1}:--x", after)
+            strip = lambda ls: [l for l in ls if not l.startswith("other::")]
+            self.assertEqual(strip(before), strip(after))
+
+    def test_traverse_users_listed(self):
+        self.assertEqual(set(DEFAULTS["operator_test_runner_home_traverse_users"]), set(self.UIDS))
+
+    def test_home_change_runs_first_and_the_final_check_stays(self):
+        names = [t["name"] for t in yaml.safe_load((ROLE_DIR / "tasks" / "main.yml").read_text())]
+        self.assertEqual(names[0], "Close Operator's home to other users (others execute bit only)")
+        self.assertIn("Assert Operator's home has no execute bit for others", names)
+
+    def test_rollback_mentions_restoring_the_home_mode(self):
+        self.assertIn("chmod o+x /home/yoshi", PLAYBOOK.read_text())
+
+
 class ScriptSyntax(unittest.TestCase):
     def test_bash_n(self):
         subprocess.run(["bash", "-n", str(SCRIPT)], check=True)

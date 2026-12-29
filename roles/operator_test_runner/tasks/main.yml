@@ -5,12 +5,17 @@
 # 置くもの: ユーザー、/srv/operator-work(コピーと受け渡し)、試験の作業フォルダ
 # (tmpfs)、試験を動かすスクリプト、sudoersの1行、通信を落とすnftablesのtableと
 # それを読み込むunit。
-# 変えないもの: Operatorのホームのモード。確かめるだけにし、満たさなければ止まる。
+# Operatorのホームは、その他のユーザーの実行権だけを外す(tasks/home.yml)。
 
+- name: Close Operator's home to other users (others execute bit only)
+  ansible.builtin.import_tasks: home.yml
+
+# 変更のあとの確かめとして残す(check modeでは変更が無いので確かめない)。
 - name: Fail unless Operator's home cannot be entered by other users
   ansible.builtin.stat:
     path: "{{ operator_test_runner_operator_home }}"
   register: operator_test_runner_home_stat
+  when: not ansible_check_mode
 
 - name: Assert Operator's home has no execute bit for others
   ansible.builtin.assert:
@@ -19,7 +24,8 @@
       - not operator_test_runner_home_stat.stat.xoth
     fail_msg: >-
       {{ operator_test_runner_operator_home }} can be entered by other users.
-      The test user would reach files there. Close it before running this role.
+      The test user would reach files there.
+  when: not ansible_check_mode
 
 - name: Install nftables (nft command only; nftables.service is not enabled)
   ansible.builtin.apt:

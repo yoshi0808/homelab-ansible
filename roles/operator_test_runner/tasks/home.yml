@@ -1,0 +1,110 @@
+---
+# Operatorのホームの「その他のユーザー」の実行権だけを外す(Yoshinobu決定、2026-12-29)。
+# 試験用のユーザーがホームを通れないようにするためである。
+# 所有者、グループ、ACL、ACLのmaskは変えない。symbolicの `o-x` はほかのビットに触れず、
+# すでに外れていればchangedにならない。
+# 変える前と後に、ACLで通している既存のユーザーの実行権が、maskを含めて効いていることを
+# 確かめる。変える前に効いていなければ、何も変えずに止まる。変えたあとに効いていなければ、
+# 記録しておいた元のモードに戻してから止まる。既存のユーザーは本番の調査と復旧の道具で、
+# 通れなくなるのは試験用のユーザーを作れないことより重いからである。
+
+- name: Read Operator's home before the change
+  ansible.builtin.stat:
+    path: "{{ operator_test_runner_operator_home }}"
+  register: operator_test_runner_home_before
+
+- name: Fail if Operator's home is missing or not a directory
+  ansible.builtin.assert:
+    that:
+      - operator_test_runner_home_before.stat.exists
+      - operator_test_runner_home_before.stat.isdir
+    fail_msg: "{{ operator_test_runner_operator_home }} is not a directory."
+
+- name: Read the ACL of Operator's home before the change
+  ansible.builtin.command:
+    argv: [getfacl, --omit-header, --absolute-names, --numeric, "{{ operator_test_runner_operator_home }}"]
+  register: operator_test_runner_home_acl_before
+  changed_when: false
+  check_mode: false
+
+- name: Look up the uids of the users that traverse Operator's home by ACL
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ item }}"
+  loop: "{{ operator_test_runner_home_traverse_users }}"
+  register: operator_test_runner_traverse_getent
+
+- name: Fail unless every traversing user can enter Operator's home before the change
+  ansible.builtin.assert:
+    that:
+      - operator_test_runner_home_acl_before.stdout is search('(?m)^mask::..x')
+      - >-
+        operator_test_runner_home_acl_before.stdout is
+        search('(?m)^user:' ~ item.ansible_facts.getent_passwd[item.item][1] ~ ':..x')
+    fail_msg: >-
+      {{ item.item }} cannot enter {{ operator_test_runner_operator_home }} by ACL before the change.
+      Nothing was changed.
+  loop: "{{ operator_test_runner_traverse_getent.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Remove only the execute bit for others on Operator's home
+  when: not ansible_check_mode
+  tags: [destructive]
+  block:
+    - name: Clear the others execute bit (owner, group, ACL and mask unchanged)
+      ansible.builtin.file:
+        path: "{{ operator_test_runner_operator_home }}"
+        state: directory
+        mode: "o-x"
+
+    - name: Read Operator's home after the change
+      ansible.builtin.stat:
+        path: "{{ operator_test_runner_operator_home }}"
+      register: operator_test_runner_home_after
+
+    - name: Read the ACL of Operator's home after the change
+      ansible.builtin.command:
+        argv: [getfacl, --omit-header, --absolute-names, --numeric, "{{ operator_test_runner_operator_home }}"]
+      register: operator_test_runner_home_acl_after
+      changed_when: false
+
+    - name: Fail unless only the others execute bit changed
+      ansible.builtin.assert:
+        that:
+          - not operator_test_runner_home_after.stat.xoth
+          - operator_test_runner_home_after.stat.uid == operator_test_runner_home_before.stat.uid
+          - operator_test_runner_home_after.stat.gid == operator_test_runner_home_before.stat.gid
+          - operator_test_runner_home_after.stat.xgrp == operator_test_runner_home_before.stat.xgrp
+          - operator_test_runner_home_after.stat.rgrp == operator_test_runner_home_before.stat.rgrp
+          - operator_test_runner_home_after.stat.wgrp == operator_test_runner_home_before.stat.wgrp
+          - >-
+            (operator_test_runner_home_acl_after.stdout_lines | reject('match', '^other::') | list)
+            == (operator_test_runner_home_acl_before.stdout_lines | reject('match', '^other::') | list)
+        fail_msg: "{{ operator_test_runner_operator_home }} changed in more than the others execute bit."
+
+    - name: Fail unless every traversing user can still enter Operator's home
+      ansible.builtin.assert:
+        that:
+          - operator_test_runner_home_acl_after.stdout is search('(?m)^mask::..x')
+          - >-
+            operator_test_runner_home_acl_after.stdout is
+            search('(?m)^user:' ~ item.ansible_facts.getent_passwd[item.item][1] ~ ':..x')
+        fail_msg: "{{ item.item }} can no longer enter {{ operator_test_runner_operator_home }}."
+      loop: "{{ operator_test_runner_traverse_getent.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+  rescue:
+    - name: Restore the original mode of Operator's home
+      ansible.builtin.file:
+        path: "{{ operator_test_runner_operator_home }}"
+        state: directory
+        mode: "{{ operator_test_runner_home_before.stat.mode }}"
+
+    - name: Stop after restoring the original mode
+      ansible.builtin.fail:
+        msg: >-
+          A step while closing {{ operator_test_runner_operator_home }} failed (see the
+          failed task above). The original mode {{ operator_test_runner_home_before.stat.mode }}
+          was restored. Nothing else in this role ran.

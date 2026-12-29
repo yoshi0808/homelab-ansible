@@ -32,6 +32,8 @@
 #   5. userdel operator-test、rm -r /var/lib/operator-test-runner
 #   6. /srv/operator-work(コピーと受け渡しのフォルダ /srv/operator-work/handoff)は、
 #      コピーを残すかを決めてから消す
+#   7. Operatorのホームを元のモード(0711)に戻す: chmod o+x /home/yoshi
+#      (その他のユーザーの実行権だけを戻す。ACLとmaskはこのroleが変えていない)
 #   (nftables と python3-pytest のパッケージは残してよい)
 #
 # 実行: Semaphoreのテンプレート「SEMI-SAFE: Operator test runner setup」から。
