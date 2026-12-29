@@ -1,0 +1,221 @@
+#!/usr/bin/python3 -I
+"""Verify the complete allowlist, then exec the requested phase in this process."""
+
+import errno
+import fcntl
+import json
+import os
+import pathlib
+import resource
+import stat
+import subprocess
+import sys
+
+NAMESPACES = ("user", "ipc", "pid", "net", "uts", "cgroup", "mnt")
+ENVIRONMENT = {
+    "PWD": "/work/src", "PATH": "/usr/bin:/bin", "HOME": "/work/home", "TMPDIR": "/tmp", "LANG": "C.UTF-8",
+    "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1",
+    "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_TERMINAL_PROMPT": "0",
+}
+DEVICES = {"null": (1, 3), "zero": (1, 5), "full": (1, 7),
+           "random": (1, 8), "urandom": (1, 9), "tty": (5, 0)}
+DEV_LINKS = {"core": "/proc/kcore", "fd": "/proc/self/fd", "stdin": "/proc/self/fd/0",
+             "stdout": "/proc/self/fd/1", "stderr": "/proc/self/fd/2", "ptmx": "pts/ptmx"}
+LIMITS = ((resource.RLIMIT_AS, 2097152 * 1024), (resource.RLIMIT_CPU, 900),
+          (resource.RLIMIT_NPROC, 256), (resource.RLIMIT_FSIZE, 1048576 * 1024))
+
+
+class IsolationError(Exception):
+    """The observed environment does not match the contract."""
+
+
+def require(condition, message):
+    if not condition:
+        raise IsolationError(message)
+
+
+def entries(path, expected):
+    require(set(os.listdir(path)) == set(expected), f"directory allowlist: {path}")
+
+
+def check_layout(phase):
+    entries("/", ("usr", "bin", "sbin", "lib", "lib64", "etc", "proc", "dev", "work", "tmp"))
+    for name in ("bin", "sbin", "lib", "lib64"):
+        require(os.readlink(f"/{name}") == f"usr/{name}", f"layout: /{name}")
+    entries("/usr/local", ())
+    entries("/etc", ("alternatives", "passwd"))
+    entries("/work", {"src", "home", "inside"} | ({"in.bundle"} if phase == "clone" else set()))
+    entries("/dev", set(DEVICES) | set(DEV_LINKS) | {"pts", "shm"})
+    entries("/dev/pts", ("ptmx",))
+    for name, target in DEV_LINKS.items():
+        require(os.readlink(f"/dev/{name}") == target, f"device link: {name}")
+    for name, numbers in DEVICES.items():
+        info = os.stat(f"/dev/{name}")
+        require(stat.S_ISCHR(info.st_mode) and (os.major(info.st_rdev), os.minor(info.st_rdev)) == numbers,
+                f"device: {name}")
+    require(os.getcwd() == "/work/src", "working directory")
+
+
+def check_sources(phase, expected):
+    paths = {"/work/src", "/work/home", "/tmp", "/usr", "/etc/alternatives"}
+    require(isinstance(expected, dict) and set(expected) == paths, "source identity allowlist")
+    for path in paths:
+        info = os.stat(path)
+        require(stat.S_ISDIR(info.st_mode) and [info.st_dev, info.st_ino] == expected[path],
+                f"source identity: {path}")
+    if phase in ("check", "clone"):
+        for path in ("/work/src", "/work/home", "/tmp"):
+            entries(path, ())
+
+
+def read_mounts():
+    mounts = {}
+    for line in pathlib.Path("/proc/self/mountinfo").read_text().splitlines():
+        fields = line.split()
+        split = fields.index("-")
+        target = fields[4]
+        require(target not in mounts, "stacked mount")
+        mounts[target] = (set(fields[5].split(",")), fields[split + 1])
+    return mounts
+
+
+def check_mounts(phase):
+    mounts = read_mounts()
+    readonly = {"/", "/usr", "/usr/local", "/etc/alternatives", "/etc/passwd", "/dev", "/work/inside"}
+    writable = {"/proc", "/dev/pts", "/dev/shm", "/work/src", "/work/home", "/tmp"}
+    if phase == "clone":
+        readonly.add("/work/in.bundle")
+    # bubblewrap's fixed proc covers are present only when the corresponding path is writable.
+    proc_covers = {"/proc/sys", "/proc/sysrq-trigger", "/proc/irq", "/proc/bus"}
+    readonly.update(proc_covers & mounts.keys())
+    device_mounts = {f"/dev/{name}" for name in DEVICES}
+    require(readonly | writable | device_mounts <= mounts.keys(), "missing mount")
+    require(mounts.keys() <= readonly | writable | device_mounts, "mount allowlist")
+    for target in readonly:
+        require("ro" in mounts[target][0], f"readonly mount: {target}")
+    for target in writable:
+        require("rw" in mounts[target][0], f"writable mount: {target}")
+    for target in proc_covers & mounts.keys():
+        require(mounts[target][1] == "proc", f"proc cover: {target}")
+    for target, filesystem in (("/", "tmpfs"), ("/usr/local", "tmpfs"), ("/proc", "proc"),
+                               ("/dev", "tmpfs"), ("/dev/pts", "devpts"), ("/dev/shm", "tmpfs")):
+        require(mounts[target][1] == filesystem, f"filesystem: {target}")
+    require(os.statvfs("/dev/shm").f_blocks * os.statvfs("/dev/shm").f_frsize == 67108864,
+            "shared memory size")
+
+
+def check_namespaces(outer):
+    require(len(outer) == len(NAMESPACES), "namespace arguments")
+    for name, previous in zip(NAMESPACES, outer):
+        require(os.readlink(f"/proc/self/ns/{name}") != previous, f"namespace: {name}")
+    require(os.readlink("/proc/1/ns/pid") == os.readlink("/proc/self/ns/pid"), "proc namespace")
+    require(probe_user_namespace() == 0, "nested user namespaces")
+
+
+def probe_user_namespace():
+    # Keep native-library loader resources in a short-lived child, before checking our fds.
+    code = """import ctypes, errno, sys
+libc = ctypes.CDLL(None, use_errno=True)
+result = libc.unshare(0x10000000)
+sys.exit(0 if result == -1 and ctypes.get_errno() in (errno.EPERM, errno.ENOSPC, errno.EUSERS) else 78)
+"""
+    return subprocess.run(["/usr/bin/python3", "-I", "-c", code],
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          close_fds=True, check=False).returncode
+
+
+def check_privileges(uid, gid):
+    require(os.getresuid() == (uid, uid, uid), "uid")
+    require(os.getresgid() == (gid, gid, gid), "gid")
+    require(set(os.getgroups()) <= {gid}, "supplementary groups")
+    status = dict(line.split(":", 1) for line in pathlib.Path("/proc/self/status").read_text().splitlines())
+    require(status["NoNewPrivs"].strip() == "1", "no_new_privs")
+    for name in ("CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"):
+        require(int(status[name].strip(), 16) == 0, name)
+    for kind, limit in LIMITS:
+        require(resource.getrlimit(kind) == (limit, limit), f"resource limit: {kind}")
+
+
+def open_fds():
+    result = set()
+    for name in os.listdir("/proc/self/fd"):
+        try:
+            os.fstat(int(name))
+            result.add(int(name))
+        except OSError as exc:
+            if exc.errno != errno.EBADF:
+                raise
+    return result
+
+
+def check_fds(ready_fd):
+    require(open_fds() == {0, 1, 2, ready_fd} and ready_fd > 2, "descriptor allowlist")
+    info = os.fstat(0)
+    require(stat.S_ISCHR(info.st_mode) and info.st_rdev == os.makedev(1, 3), "stdin")
+    for fd in (1, 2, ready_fd):
+        require(stat.S_ISFIFO(os.fstat(fd).st_mode), f"output pipe: {fd}")
+        require(fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_ACCMODE == os.O_WRONLY, f"pipe direction: {fd}")
+    require(not any(os.isatty(fd) for fd in (0, 1, 2)), "terminal")
+    # --new-session creates the session before bubblewrap forks its command.
+    require(os.getsid(0) == 1, "session")
+
+
+def git_args(*args):
+    return ["/usr/bin/git", "-c", "core.hooksPath=/dev/null", "-c", "advice.detachedHead=false", *args]
+
+
+def failure(code, reason):
+    print(f"operator-test-inside: {reason}", file=sys.stderr)
+    return code
+
+
+def clone(commit):
+    for args in (("clone", "--quiet", "--no-checkout", "--no-recurse-submodules", "/work/in.bundle", "/work/src"),
+                 ("-C", "/work/src", "checkout", "--quiet", "--detach", commit)):
+        if subprocess.run(git_args(*args), check=False).returncode:
+            return failure(76, "cannot clone the bundle or check out the requested commit")
+    try:
+        head = subprocess.check_output(git_args("-C", "/work/src", "rev-parse", "HEAD"), text=True).strip()
+    except subprocess.CalledProcessError:
+        return failure(76, "cannot read the checked-out commit")
+    if head != commit:
+        return failure(77, f"checked out {head}, expected {commit}")
+    if not pathlib.Path("/work/src/tests").is_dir():
+        return failure(76, f"commit {commit} has no tests/ folder")
+    return 0
+
+
+def main():
+    try:
+        require(len(sys.argv) == 14, "arguments")
+        phase, commit = sys.argv[1:3]
+        require(phase in ("check", "clone", "test"), "phase")
+        uid, gid, ready_fd = map(int, sys.argv[3:6])
+        require(dict(os.environ) == ENVIRONMENT, "environment allowlist")
+        require(pathlib.Path("/etc/passwd").read_text() ==
+                f"operator-test:x:{uid}:{gid}::/work/home:/usr/sbin/nologin\n", "passwd")
+        check_layout(phase)
+        check_mounts(phase)
+        check_namespaces(sys.argv[6:13])
+        check_sources(phase, json.loads(sys.argv[13]))
+        check_privileges(uid, gid)
+        check_fds(ready_fd)
+        os.write(ready_fd, b"ready\n")
+        os.close(ready_fd)
+        require(open_fds() == {0, 1, 2}, "exec descriptors")
+        if phase == "check":
+            return 0
+        if phase == "clone":
+            os.execve("/usr/bin/python3", ["/usr/bin/python3", "-I", "/work/inside", "--clone", commit], ENVIRONMENT)
+        os.execve("/usr/bin/python3", ["/usr/bin/python3", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests"],
+                  ENVIRONMENT)
+    except (IsolationError, OSError, ValueError, KeyError) as exc:
+        print(f"operator-test-inside: isolation unavailable: {exc}", file=sys.stderr)
+        return 78
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--clone":
+        sys.exit(clone(sys.argv[2]))
+    sys.exit(main())

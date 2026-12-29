@@ -1,6 +1,6 @@
 ---
 # operator_test_runner: Operatorの作業用コピーのコードを動かす試験用のユーザー。
-# 設計: docs/ai/reviews/operator_prohibitions/2026-12-29_002_runtime_approval_unit.md §4
+# 設計: docs/ai/reviews/operator_prohibitions/2026-12-29_003_test_isolation.md
 #
 # 置くもの: ユーザー、/srv/operator-work(コピーと受け渡し)、試験の作業フォルダ
 # (tmpfs)、試験を動かすスクリプト、sudoersの1行、通信を落とすnftablesのtableと
@@ -27,11 +27,12 @@
       The test user would reach files there.
   when: not ansible_check_mode
 
-- name: Install nftables (nft command only; nftables.service is not enabled)
+- name: Install test and isolation tools (nftables.service is not enabled)
   ansible.builtin.apt:
     name:
       - nftables
       - python3-pytest
+      - bubblewrap
     state: present
   when: not ansible_check_mode
   tags: [destructive]
@@ -156,6 +157,16 @@
   when: not ansible_check_mode
   tags: [destructive]
 
+- name: Deploy the isolation verifier (root-owned)
+  ansible.builtin.copy:
+    src: operator-test-inside
+    dest: "{{ operator_test_runner_inside_script }}"
+    owner: root
+    group: root
+    mode: "0755"
+  when: not ansible_check_mode
+  tags: [destructive]
+
 - name: Deploy the sudoers rule (one script, one commit argument, as the test user)
   ansible.builtin.template:
     src: sudoers.j2
@@ -253,4 +264,19 @@
         search('(?m)^[ \t]*meta skuid ' ~ ansible_facts.getent_passwd[operator_test_runner_user][1]
         ~ ' counter packets [0-9]+ bytes [0-9]+ drop[ \t]*$')
     fail_msg: "The operator_test_runner nftables table is not loaded as expected."
+  when: not ansible_check_mode
+
+# runuser keeps the Ansible module outside the test uid's process cleanup.
+- name: Verify isolation as the test user
+  ansible.builtin.command:
+    argv:
+      - /usr/sbin/runuser
+      - --user
+      - "{{ operator_test_runner_user }}"
+      - --group
+      - "{{ operator_test_runner_user }}"
+      - --
+      - "{{ operator_test_runner_script }}"
+      - --check
+  changed_when: false
   when: not ansible_check_mode

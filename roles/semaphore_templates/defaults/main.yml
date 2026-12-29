@@ -545,6 +545,7 @@ semaphore_templates_catalog:
   # Operatorの作業用コピーのコードを動かす試験用のユーザーをquoryに作る
   # (ADR-020)。quoryだけに書き込み、サービスの再起動を伴わない。sudoersの
   # 1行と、そのユーザーの通信だけを落とすnftablesのtableを足す。
+  # cloneと試験はbubblewrapで隔離し、setupの最後に試験用のユーザーで検証する。
   # classはYoshinobu決定(2026-12-29)。引数なし、対象はplaybookのhosts: quory。
   - playbook: playbooks/operator_test_runner_setup.yml
     class: SEMI-SAFE

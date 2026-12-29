@@ -1,133 +1,341 @@
-#!/bin/bash
-# operator-test-run — Operatorの作業用コピーの試験を、試験用のユーザーで動かす。
-#
-# 呼び方(Operatorのユーザーから。sudoersはこの形だけを通す):
-#   sudo -n -u operator-test -g operator-test /usr/local/libexec/operator-test-run <commit 40桁>
-#
-# 前もってOperatorが、そのcommitを含むbundleを受け渡しのフォルダへ書く
-# (bundleはrefを要るので、commitを指しているHEADかbranchで作る):
-#   git -C /srv/operator-work/operator-runtime bundle create \
-#       /srv/operator-work/handoff/<commit>.bundle HEAD
-# 中身がどのcommitまでを含んでも、動かすのは引数のcommitだけである(下の2)。
-#
-# このスクリプトは最初から最後まで試験用のユーザーで動く。場所はすべて固定で、
-# 引数(commit番号)のほかは何も受け取らない。
-#   1. 前の回の残り(試験用のユーザーのプロセスと作業フォルダ)を片付けてから
-#      ロックを取る。前の回がまだ動いていれば、それも止める(新しい回が優先)。
-#      試験が残したプロセスがロックを握り続けても、次の回で必ず外れる。
-#   2. bundleから新しい作業フォルダへcloneし、指定のcommitを取り出して確かめる
-#   3. 通信なし・新しい権限なし・時間と資源の上限つきで試験を動かす
-#   4. 成否にかかわらず、作業フォルダと残ったプロセスを片付ける
-#
-# 終了コード: 試験の終了コード。2=引数か実行するユーザーが違う、
-#   75=ほかの回が動いている、76=bundleが無いか取り出せない、
-#   77=取り出したcommitが違う、124/137=時間切れ。
-# 設計: docs/ai/reviews/operator_prohibitions/2026-12-29_002_runtime_approval_unit.md §4
+#!/usr/bin/python3 -I
+"""Run one bundled commit in a verified, disposable namespace environment.
 
-set -euo pipefail
-umask 077
-exec </dev/null
-export PATH=/usr/local/bin:/usr/bin:/bin
+Exit codes: 2 arguments/user, 75 lock, 76 bundle, 77 commit mismatch,
+78 isolation unavailable, 79 cleanup incomplete, 124/137 timeout; otherwise the test's exit code.
+The fixed paths and the deployment defaults must agree.
+"""
 
-readonly RUNNER_USER=operator-test
-readonly HANDOFF_DIR=/srv/operator-work/handoff
-readonly RUN_ROOT=/var/lib/operator-test-runner/work
-readonly LOCK_FILE=/var/lib/operator-test-runner/lock
-readonly TEST_TIMEOUT=600
-readonly KILL_AFTER=10
-readonly LIMIT_VMEM_KB=2097152   # 2 GiB
-readonly LIMIT_CPU_SEC=900
-readonly LIMIT_NPROC=256
-readonly LIMIT_FSIZE_BLOCKS=1048576   # 512 MiB (1ブロック=512バイト)
-readonly SAFE_PATH=/usr/local/bin:/usr/bin:/bin
+import fcntl
+import json
+import os
+import pathlib
+import pwd
+import re
+import resource
+import selectors
+import select
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
 
-die() { local code=$1; shift; echo "operator-test-run: $*" >&2; exit "$code"; }
-
-[[ $# -eq 1 && $1 =~ ^[0-9a-f]{40}$ ]] || die 2 "usage: operator-test-run <commit: 40 lowercase hex>"
-readonly COMMIT=$1
-[[ $(id -un) == "$RUNNER_USER" ]] || die 2 "must run as $RUNNER_USER"
-
-# 試験用のユーザーの、自分以外のプロセスをすべて止める。試験が自分を切り離して
-# 残っても、次の回まで持ち越させない。
-# 止めている間に増えたプロセスも取りこぼさないよう、残りが無くなるまで繰り返す。
-reap_others() {
-  local pid round left
-  for round in 1 2 3 4 5; do
-    left=0
-    for pid in $(pgrep -u "$RUNNER_USER" || true); do
-      [[ $pid == "$$" || $pid == "$BASHPID" ]] && continue
-      kill -9 "$pid" 2>/dev/null && left=1
-    done
-    (( left )) || return 0
-    sleep 0.2
-  done
-  echo "operator-test-run: warning: some $RUNNER_USER processes could not be stopped" >&2
+RUNNER_USER = "operator-test"
+HANDOFF_DIR = pathlib.Path("/srv/operator-work/handoff")
+RUN_ROOT = pathlib.Path("/var/lib/operator-test-runner/work")
+LOCK_FILE = pathlib.Path("/var/lib/operator-test-runner/lock")
+INSIDE = pathlib.Path("/usr/local/libexec/operator-test-inside")
+TEST_TIMEOUT = 600
+KILL_AFTER = 10
+LIMIT_VMEM_KB = 2097152
+LIMIT_CPU_SEC = 900
+LIMIT_NPROC = 256
+# Bash ulimit -f uses 1024-byte blocks (without POSIXLY_CORRECT).
+LIMIT_FSIZE_BLOCKS = 1048576
+SAFE_PATH = "/usr/bin:/bin"
+NAMESPACES = ("user", "ipc", "pid", "net", "uts", "cgroup", "mnt")
+ENVIRONMENT = {
+    "PWD": "/work/src", "PATH": SAFE_PATH, "HOME": "/work/home", "TMPDIR": "/tmp", "LANG": "C.UTF-8",
+    "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1",
+    "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_TERMINAL_PROMPT": "0",
 }
 
-# 作業フォルダは RUN_ROOT の直下の run.* だけを消す。試験が権限を外したファイルを
-# 残しても止まらないよう、権限を戻してから消し、消せなくても警告にとどめる。
-remove_run_dirs() {
-  local d
-  for d in "$RUN_ROOT"/run.*; do
-    [[ -e $d ]] || continue
-    [[ $d == "$RUN_ROOT"/run.* && ! -L $d ]] || continue
-    chmod -R u+rwX -- "$d" 2>/dev/null || true
-    rm -rf --one-file-system -- "$d" 2>/dev/null \
-      || echo "operator-test-run: warning: could not remove $d" >&2
-  done
-}
 
-# ロックのファイルはrootのフォルダにあり、試験用のユーザーは消せず、置き換えられない。
-reap_others
-remove_run_dirs
-exec 9>"$LOCK_FILE"
-flock -n 9 || die 75 "another run started at the same time"
+def reap_others():
+    """New runs take precedence; no process belonging to a run may persist."""
+    for _ in range(5):
+        killed = False
+        for path in pathlib.Path("/proc").glob("[0-9]*"):
+            try:
+                if int(path.name) != os.getpid() and path.stat().st_uid == os.getuid():
+                    os.kill(int(path.name), signal.SIGKILL)
+                    killed = True
+            except (FileNotFoundError, ProcessLookupError, PermissionError):
+                pass
+        if not killed:
+            return
+        time.sleep(0.2)
+    emit("operator-test-run: warning: could not stop every run process", 2)
 
-WORK=$(mktemp -d "$RUN_ROOT/run.XXXXXXXX")
-readonly WORK
-cleanup() {
-  local rc=$?
-  set +e
-  reap_others
-  remove_run_dirs
-  exit "$rc"
-}
-trap cleanup EXIT
 
-mkdir -m 700 "$WORK/home" "$WORK/tmp"
+class CleanupError(Exception):
+    """A run directory could not be removed safely."""
 
-# gitは、システムとユーザーの設定を読まず、hookを動かさない。
-git_clean() {
-  env -i PATH="$SAFE_PATH" HOME="$WORK/home" TMPDIR="$WORK/tmp" LANG=C.UTF-8 \
-    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
-    git -c core.hooksPath=/dev/null -c advice.detachedHead=false "$@" 9>&-
-}
 
-BUNDLE="$HANDOFF_DIR/$COMMIT.bundle"
-[[ -f $BUNDLE && ! -L $BUNDLE ]] || die 76 "bundle not found: $BUNDLE"
+def mount_id(fd):
+    return next(line for line in pathlib.Path(f"/proc/self/fdinfo/{fd}").read_text().splitlines()
+                if line.startswith("mnt_id:"))
 
-git_clean clone --quiet --no-checkout --no-recurse-submodules "$BUNDLE" "$WORK/src" \
-  || die 76 "cannot clone the bundle"
-git_clean -C "$WORK/src" checkout --quiet --detach "$COMMIT" \
-  || die 76 "commit $COMMIT is not in the bundle"
-HEAD_NOW=$(git_clean -C "$WORK/src" rev-parse HEAD)
-[[ $HEAD_NOW == "$COMMIT" ]] || die 77 "checked out $HEAD_NOW, expected $COMMIT"
-[[ -d $WORK/src/tests ]] || die 76 "commit $COMMIT has no tests/ folder"
 
-echo "operator-test-run: testing $COMMIT"
+def remove_entry(parent, name, device, mount):
+    # Keep only the current directory fd: depth must not consume paths or fd limits.
+    current = os.dup(parent)
+    stack = []
+    pending = name
+    try:
+        while True:
+            if pending is not None:
+                probe = os.open(pending, os.O_PATH | os.O_NOFOLLOW, dir_fd=current)
+                try:
+                    info = os.fstat(probe)
+                    if info.st_dev != device or mount_id(probe) != mount:
+                        raise CleanupError("refusing to cross a mount during cleanup")
+                    if stat.S_ISDIR(info.st_mode):
+                        os.chmod(f"/proc/self/fd/{probe}", 0o700)
+                        child = os.open(f"/proc/self/fd/{probe}", os.O_RDONLY | os.O_DIRECTORY)
+                        stack.append((pending, iter(os.listdir(child))))
+                        os.close(current)
+                        current = child
+                    else:
+                        os.unlink(pending, dir_fd=current)
+                finally:
+                    os.close(probe)
+            if not stack:
+                return
+            pending = next(stack[-1][1], None)
+            if pending is None:
+                name, _ = stack.pop()
+                parent_fd = os.open("..", os.O_RDONLY | os.O_DIRECTORY, dir_fd=current)
+                os.close(current)
+                current = parent_fd
+                os.rmdir(name, dir_fd=current)
+                if not stack:
+                    return
+    finally:
+        os.close(current)
 
-set +e
-(
-  cd "$WORK/src" || exit 76
-  ulimit -v "$LIMIT_VMEM_KB" -t "$LIMIT_CPU_SEC" -u "$LIMIT_NPROC" -f "$LIMIT_FSIZE_BLOCKS"
-  exec env -i PATH="$SAFE_PATH" HOME="$WORK/home" TMPDIR="$WORK/tmp" LANG=C.UTF-8 \
-    PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 \
-    timeout --kill-after="$KILL_AFTER" "$TEST_TIMEOUT" \
-    setsid --wait setpriv --no-new-privs \
-    python3 -m pytest -q -p no:cacheprovider tests 9>&-
-)
-rc=$?
-set -e
 
-echo "operator-test-run: finished $COMMIT rc=$rc"
-exit "$rc"
+def remove_run_dirs():
+    """Delete run entries without following links or crossing mounts; fail on residue."""
+    root = os.open(RUN_ROOT, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        device, mount = os.fstat(root).st_dev, mount_id(root)
+        for name in os.listdir(root):
+            if name.startswith("run."):
+                remove_entry(root, name, device, mount)
+        if any(name.startswith("run.") for name in os.listdir(root)):
+            raise CleanupError("run directories remain")
+    except OSError as exc:
+        raise CleanupError(f"cannot remove run directories: {exc}") from exc
+    finally:
+        os.close(root)
+
+
+def set_limits():
+    for kind, value in (
+        (resource.RLIMIT_AS, LIMIT_VMEM_KB * 1024),
+        (resource.RLIMIT_CPU, LIMIT_CPU_SEC),
+        (resource.RLIMIT_NPROC, LIMIT_NPROC),
+        (resource.RLIMIT_FSIZE, LIMIT_FSIZE_BLOCKS * 1024),
+    ):
+        resource.setrlimit(kind, (value, value))
+
+
+def sandbox_args(work, phase, commit, ready_fd):
+    args = ["/usr/bin/bwrap"]
+    for ns in NAMESPACES:
+        if ns != "mnt":  # bwrap always creates its own mount namespace.
+            args.append(f"--unshare-{ns}")
+    args += ["--disable-userns", "--assert-userns-disabled", "--new-session",
+             "--die-with-parent", "--cap-drop", "ALL", "--clearenv",
+             "--ro-bind", "/usr", "/usr", "--tmpfs", "/usr/local",
+             "--remount-ro", "/usr/local"]
+    for name in ("bin", "sbin", "lib", "lib64"):
+        args += ["--symlink", f"usr/{name}", f"/{name}"]
+    args += ["--ro-bind", "/etc/alternatives", "/etc/alternatives",
+             "--ro-bind", str(work / "passwd"), "/etc/passwd",
+             "--proc", "/proc", "--dev", "/dev",
+             "--size", "67108864", "--tmpfs", "/dev/shm", "--remount-ro", "/dev"]
+    for source, dest in (("src", "/work/src"), ("home", "/work/home"), ("tmp", "/tmp")):
+        args += ["--bind", str(work / source), dest]
+    args += ["--ro-bind", str(INSIDE), "/work/inside"]
+    if phase == "clone":
+        args += ["--ro-bind", str(work / "in.bundle"), "/work/in.bundle"]
+    for key, value in ENVIRONMENT.items():
+        args += ["--setenv", key, value]
+    args += ["--chdir", "/work/src", "--remount-ro", "/", "--",
+             "/usr/bin/python3", "-I", "/work/inside", phase, commit,
+             str(os.getuid()), str(os.getgid()), str(ready_fd)]
+    args += [os.readlink(f"/proc/self/ns/{ns}") for ns in NAMESPACES]
+    sources = {"/usr": pathlib.Path("/usr"), "/etc/alternatives": pathlib.Path("/etc/alternatives"),
+               "/work/src": work / "src", "/work/home": work / "home", "/tmp": work / "tmp"}
+    args.append(json.dumps({dest: [source.stat().st_dev, source.stat().st_ino]
+                            for dest, source in sources.items()}))
+    return args
+
+
+def run_sandbox(work, phase, commit):
+    """The deadline and the lock stay outside; only three stdio fds reach exec."""
+    read_fd, write_fd = os.pipe()
+    ready = bytearray()
+    proc = None
+    deadline = time.monotonic() + TEST_TIMEOUT + KILL_AFTER
+    try:
+        command = ["/usr/bin/timeout", f"--kill-after={KILL_AFTER}", str(TEST_TIMEOUT),
+                   "/usr/bin/setpriv", "--no-new-privs", *sandbox_args(work, phase, commit, write_fd)]
+        proc = subprocess.Popen(
+            command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            close_fds=True, pass_fds=(write_fd,), env={"PATH": SAFE_PATH, "LANG": "C.UTF-8"},
+            cwd="/", start_new_session=True, preexec_fn=set_limits,
+        )
+        os.close(write_fd)
+        write_fd = None
+        with selectors.DefaultSelector() as selector:
+            selector.register(read_fd, selectors.EVENT_READ, None)
+            selector.register(proc.stdout, selectors.EVENT_READ, 1)
+            selector.register(proc.stderr, selectors.EVENT_READ, 2)
+            while selector.get_map() or proc.poll() is None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    if proc.poll() is not None:
+                        # The run itself ended in time; only the reader of our output is late.
+                        emit("operator-test-run: warning: output was cut, its reader is too slow", 2)
+                        break
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    return 137
+                for key, _ in selector.select(min(remaining, 0.2)):
+                    data = os.read(key.fd, 65536)
+                    if not data:
+                        selector.unregister(key.fileobj)
+                    elif key.data is None:
+                        ready.extend(data)
+                    else:
+                        # Stream output rather than retaining an unbounded result in memory.
+                        relay(data, key.data, deadline)
+        rc = proc.wait()
+        if rc in (124, 137, -signal.SIGKILL):
+            return 137 if rc < 0 else rc
+        if ready != b"ready\n":
+            return 78
+        return rc if rc >= 0 else 128 - rc
+    except (OSError, subprocess.SubprocessError) as exc:
+        emit(f"operator-test-run: isolation unavailable: {exc}", 2)
+        return 78
+    finally:
+        if write_fd is not None:
+            os.close(write_fd)
+        os.close(read_fd)
+        if proc is not None:
+            if proc.poll() is None:
+                os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
+            proc.stdout.close()
+            proc.stderr.close()
+
+
+DISCARDED_OUTPUTS = set()
+
+
+def relay(data, fd, deadline):
+    if fd in DISCARDED_OUTPUTS:
+        return
+    stream = sys.stdout if fd == 1 else sys.stderr
+    try:
+        if not hasattr(stream, "buffer"):
+            stream.write(data.decode("utf-8", errors="replace"))
+            stream.flush()
+            return
+        # Avoid buffered bytes being flushed again at interpreter shutdown.
+        target = stream.fileno()
+        blocking = os.get_blocking(target)
+        os.set_blocking(target, False)
+        try:
+            while data:
+                try:
+                    count = os.write(target, data)
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        return
+                    select.select([], [target], [], min(0.1, max(0, deadline - time.monotonic())))
+                    continue
+                if count <= 0:
+                    raise OSError("output write made no progress")
+                data = data[count:]
+        finally:
+            # The caller may share this open file; leave its mode as we found it.
+            os.set_blocking(target, blocking)
+    except OSError:
+        DISCARDED_OUTPUTS.add(fd)
+
+
+def emit(message, fd=1):
+    relay((message + "\n").encode(), fd, time.monotonic() + KILL_AFTER)
+
+
+def failure(code, reason):
+    emit(f"operator-test-run: {reason}", 2)
+    return code
+
+
+def execute(argument):
+    reap_others()
+    remove_run_dirs()
+    with LOCK_FILE.open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return failure(75, "another run started at the same time")
+        try:
+            work = pathlib.Path(tempfile.mkdtemp(prefix="run.", dir=RUN_ROOT))
+            for name in ("src", "home", "tmp"):
+                (work / name).mkdir(mode=0o700)
+            (work / "passwd").write_text(
+                f"{RUNNER_USER}:x:{os.getuid()}:{os.getgid()}::/work/home:/usr/sbin/nologin\n"
+            )
+            if argument == "--check":
+                return run_sandbox(work, "check", "-")
+            bundle = HANDOFF_DIR / f"{argument}.bundle"
+            try:
+                fd = os.open(bundle, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                with os.fdopen(fd, "rb") as source:
+                    if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                        return failure(76, "bundle is not a regular file")
+                    with (work / "in.bundle").open("wb") as dest:
+                        shutil.copyfileobj(source, dest)
+            except OSError as exc:
+                return failure(76, f"cannot read or copy the bundle: {exc}")
+            rc = run_sandbox(work, "clone", argument)
+            if rc:
+                return rc
+            (work / "in.bundle").unlink()
+            emit(f"operator-test-run: testing {argument}")
+            rc = run_sandbox(work, "test", argument)
+            emit(f"operator-test-run: finished {argument} rc={rc}")
+            return rc
+        finally:
+            reap_others()
+            remove_run_dirs()
+
+
+def main():
+    os.umask(0o077)
+    if (len(sys.argv) != 2 or
+            not (sys.argv[1] == "--check" or re.fullmatch(r"[0-9a-f]{40}", sys.argv[1]))):
+        emit("usage: operator-test-run <commit: 40 lowercase hex>|--check", 2)
+        return 2
+    if pwd.getpwuid(os.getuid()).pw_name != RUNNER_USER:
+        return failure(2, f"must run as {RUNNER_USER}")
+    # Translate catchable termination into unwinding, so cleanup is shared with normal exits.
+    def interrupted(signum, _frame):
+        raise SystemExit(128 + signum)
+    signal.signal(signal.SIGTERM, interrupted)
+    signal.signal(signal.SIGHUP, interrupted)
+    signal.signal(signal.SIGINT, interrupted)
+    try:
+        return execute(sys.argv[1])
+    except CleanupError as exc:
+        return failure(79, str(exc))
+    except OSError as exc:
+        emit(f"operator-test-run: isolation unavailable: {exc}", 2)
+        return 78
+
+
+if __name__ == "__main__":
+    sys.exit(main())

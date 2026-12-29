@@ -14,14 +14,19 @@
 # operator_test_runner_setup.yml
 #
 # 目的: Operatorの作業用コピーのコード(試験を含む)を動かす、試験用のユーザーを
-# quoryに作る。そのユーザーはトークン、鍵、sudo、通信に届かない。
-# 設計: docs/ai/reviews/operator_prohibitions/2026-12-29_002_runtime_approval_unit.md §4
+# quoryに作る。cloneと試験は必要なものだけを見せるbubblewrapの環境で動かす。
+# 最後に試験用のユーザーで --check を実行し、隔離が効いていなければ失敗する。
+# check modeでは書き込みも隔離の確かめも行わない。
+# 最後の確かめは動いている試験の回を止めるため、試験の回と同時に流さない。
+# 設計: docs/ai/reviews/operator_prohibitions/2026-12-29_003_test_isolation.md
+# 元の設計: 同フォルダの 2026-12-29_002_runtime_approval_unit.md §4
 # 規範: ADR-020「operator-runtime の変え方」、execution_boundary_policy.md EXEC-060
 #
 # 対象: quoryのみ。
 #
 # 戻し方(このplaybookが足したものを外す。quoryでrootとして、この順に):
 #   1. 新しい回を止める: rm /etc/sudoers.d/operator-test-runner /usr/local/libexec/operator-test-run
+#      rm /usr/local/libexec/operator-test-inside
 #   2. 残ったプロセスを止める: pkill -KILL -u operator-test
 #   3. 通信の規則を外す: systemctl disable --now operator-test-runner-firewall.service
 #      rm /etc/systemd/system/operator-test-runner-firewall.service && systemctl daemon-reload
@@ -34,7 +39,7 @@
 #      コピーを残すかを決めてから消す
 #   7. Operatorのホームを元のモード(0711)に戻す: chmod o+x /home/yoshi
 #      (その他のユーザーの実行権だけを戻す。ACLとmaskはこのroleが変えていない)
-#   (nftables と python3-pytest のパッケージは残してよい)
+#   (nftables、python3-pytest、bubblewrap のパッケージは残してよい)
 #
 # 実行: Semaphoreのテンプレート「SEMI-SAFE: Operator test runner setup」から。
 - name: Set up the operator test runner (quory only)

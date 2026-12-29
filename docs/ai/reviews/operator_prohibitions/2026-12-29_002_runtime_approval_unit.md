@@ -66,6 +66,8 @@ ADR-020の「operator-runtime の変え方」を、その場で改訂する。
 
 ### 4. 試験用のユーザー
 
+**試験の動かし方は `2026-12-29_003_test_isolation.md` で改めた。** 必要なものだけを見せる隔離した環境の中で動かす。下の記述と違うところは、そちらに従う。
+
 #### 作り方
 
 - **新しいroleと、quoryだけを対象にするsetupのplaybookで作る。** 例: role `operator_test_runner`、playbook `operator_test_runner_setup.yml`。Semaphoreのテンプレートから流す。
