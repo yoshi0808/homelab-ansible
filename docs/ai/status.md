@@ -23,6 +23,7 @@
 |---|---|---|
 | 12/25 dry-run、12/26 weekly full、12/28 restore verify | Proxmoxの判定・検査・cleanup・通知 | `proxmox_audit_remainder/2026-12-20_001_plan.md` |
 | 次にrebootが要ったnightly、次回のcert_renew_quory(12/26 07:15の月次通知は送信されstateが進んだ。timerは同日撤去) | 通知の送信とstate、ジョブの結果 | `policy_audit_small_bundle/2026-12-20_001_plan.md` §4 |
+| 2027-01-02(土)09:00、週次更新の最初の自動実行(登録は次の04:00のreconcile) | schedule経由で動くこと、前提確認と要約 | `monnie_package_update/2026-12-30_018_weekly_schedule.md` |
 | 次に失敗ジョブが出たとき | 一次調査がcodexで動くこと、codexのエラー表示 | `codex_model_unpin/2026-12-21_006_acceptance.md`、`incident_investigate_codex_error/2026-12-21_001_plan.md` |
 
 ## Next(着手候補) — 工程・体制

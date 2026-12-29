@@ -1170,6 +1170,18 @@ semaphore_schedules_catalog:
     task_params:
       environment: "{}"
 
+  # monnieの監視製品の週次更新(UV-096 / UV-097)。毎週土曜 09:00 JST、Yoshinobu決定
+  # (2026-12-28、登録は2026-12-30)。土曜06:00のProxmoxパッチが実行中・待機中、または
+  # 直近24時間に失敗していれば、playbookが全製品を見送る。
+  # Notion「バッチ処理工程管理表」で土曜09時台に予定が無いことを確かめた。
+  # この行自身が土曜09:00の枠を使う。
+  - name: "UN-SAFE: Monitoring weekly update"
+    template: "UN-SAFE: Monitoring weekly update"
+    cron: "0 9 * * 6"
+    active: true
+    task_params:
+      environment: "{}"
+
   # Semaphore本体の週次版上げ(ADR-021)。毎週土曜 13:00 JST、Yoshinobu決定
   # (2026-12-28)。新版があればansyで試し、通ればquoryへ進む(proceed_to_quory)。
   # Notion「バッチ処理工程管理表」で土曜13時台に予定が無いことを確かめた。
