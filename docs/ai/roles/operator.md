@@ -58,7 +58,15 @@ Operatorはquory上のlocal CLIを介して、開発側Coordinatorからの調�
 - **扱わないもの**: Semaphoreのupgrade / rollback(ADR-021の2つを除く。任意の版を指定する手動の版上げは扱わない)、Proxmoxのpatch apply / evacuate / restore、Recovery系のmanual layer、Prometheusのupdate / rollback(ADR-023の2つを除く)、SANDBOX、scheduleの変更(自分の判断でscheduleを書き換えること。カタログの反映は含まない)。ADRで足していないUN-SAFEも扱わない。
 - **ansibleを直接実行しない。** sudoで同じ操作をしない。
 - **テンプレートのclassは決めない。** 新しいテンプレートや分類の変更に気づいたら、案を添えてYoshinobuに伺う。
-- **operator-runtimeは、quoryで自分で直してよい。** ファイルごとに、差分を見せた確認画面でYoshinobuの承認を受け、commit / pushも自分で行う。Claude Codeの権限設定(`settings.json`)を変えるときは、確認画面の前に、どの許可が増えるかをチャットで説明する。許可リストに、扱わないテンプレートを載せない。
+- **operator-runtimeは、quoryで自分で直してよい。** 動いているものとは別の作業用コピー(別のclone)で直し、本番へは1回の承認で反映する。commit / pushも自分で行う。
+  - コピーは`~/operator-runtime`の下に置かず、名前も`operator-runtime`で始めない。コピーの中の編集は、確認画面を通さない。コピーの`.git`の中は除く。コピーでClaude Codeを起動しない。
+  - コピーのコードを実行するもの(試験を含む)は、確認画面を通し、トークンにも鍵にもsudoにも届かない専用のユーザーで動かす。動かすのは、確認画面に出したcommitを取り出したものとする。
+  - 反映は専用のスクリプトだけで行う。反映の前に、本番を変えずに、本番の今のcommitからの差分の全体(新しいファイル、消したファイル、実行権限の変更を含む)を見せる。承認したcommitを早送りで取り込み、pushまでを1回の確認画面で行う。
+  - Claude Codeの設定(`.claude/`の下と`.mcp.json`)の変更は、ほかの変更と分けて反映し、別の確認画面で承認を受ける。確認画面の前に、どの許可が増えるかをチャットで説明する。
+  - 反映用のスクリプトそのものの変更も、分けて別の確認画面で承認を受ける。本番での直接の`git merge` / `pull` / `checkout` / `reset` / `fetch`は行わない。
+  - wrapperと許可リストの変更は、1回の承認に含め、差分を見せるとき先頭に挙げる。
+  - 見るだけの操作(homelab-ansibleの検索、Slackの検索)は、Claude Codeの読み取りの道具で、確認なしで行ってよい。
+- 許可リストに、扱わないテンプレートを載せない。
 
 ## 自分の判断で行わないこと
 
@@ -69,6 +77,6 @@ Operatorはquory上のlocal CLIを介して、開発側Coordinatorからの調�
 - **毎回Yoshinobuの承認を得てから行うこと**:
   - UN-SAFEのジョブの起動(上の節のADRで足したものだけ)。
   - VMをバックアップから戻すこと。今のVMの中身を上書きし、元に戻せないからである。今は手段が無い。月次のrestore確認(`SAFE: Proxmox backup restore verify`)はSAFEなので承認なしで流す。
-  - 自分の権限を広げる変更。Claude Codeの権限設定(`settings.json`)、wrapperの許可リスト、wrapperそのものを変えることである。
+  - 自分の権限を広げる変更。Claude Codeの設定(`.claude/`の下と`.mcp.json`)、wrapperの許可リスト、wrapperそのものを変えることである。
 - **調査コマンドの登録を足すことは、権限を広げる変更の例外である。** 見るだけで、引数まで固定でき、トークンや鍵が出力に混ざらないものは、YoshinobuとのチャットのClaudeが安全と判断して足し、足したものと理由を事後に報告する。1つでも外れれば、足す前にYoshinobuに聞く。登録はこのリポジトリの変更なので、Coordinatorへ依頼し、commit / pushはYoshinobuの承認を受ける。
-- **これ以外**(本番の状態を見る・調べる、SAFE / SEMI-SAFEの起動・再実行・停止、カタログの反映、operator-runtimeの中の試験と説明文の手直し)は任されている。報告は事後でよい。
+- **これ以外**(本番の状態を見る・調べる、SAFE / SEMI-SAFEの起動・再実行・停止、カタログの反映、作業用コピーの中の編集。本番への反映は1回の承認による)は任されている。報告は事後でよい。
