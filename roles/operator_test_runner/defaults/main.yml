@@ -1,0 +1,30 @@
+---
+# operator_test_runner: quory上で、Operatorの作業用コピーのコード(試験を含む)を
+# 動かす専用のユーザー。トークン、鍵、sudo、通信に届かない。
+# 設計: docs/ai/reviews/operator_prohibitions/2026-12-29_002_runtime_approval_unit.md §4
+# 規範: ADR-020「operator-runtime の変え方」、execution_boundary_policy.md EXEC-060
+#
+# 下の値は files/operator-test-run と files/firewall.nft にも固定で書いてある。
+# スクリプトが引数や環境変数で場所を受けないようにするためである。値を変えるときは
+# 3か所をそろえる(tests/test_operator_test_runner.py が一致を確かめる)。
+
+operator_test_runner_user: operator-test
+operator_test_runner_operator_user: yoshi
+operator_test_runner_operator_home: /home/yoshi
+
+# コピーと受け渡しのフォルダ。/srv/operator-work はrootのもの。
+operator_test_runner_work_root: /srv/operator-work
+operator_test_runner_copy_dir: /srv/operator-work/operator-runtime
+operator_test_runner_handoff_dir: /srv/operator-work/handoff
+
+# 試験の作業フォルダ。大きさに上限のあるtmpfsに置く(本番のディスクを埋めさせない)。
+operator_test_runner_state_dir: /var/lib/operator-test-runner
+operator_test_runner_run_root: /var/lib/operator-test-runner/work
+operator_test_runner_run_size: 512M
+# ロックはrootのフォルダに置く。試験用のユーザーが消したり置き換えたりできない。
+operator_test_runner_lock_file: /var/lib/operator-test-runner/lock
+
+operator_test_runner_script: /usr/local/libexec/operator-test-run
+operator_test_runner_sudoers: /etc/sudoers.d/operator-test-runner
+operator_test_runner_nft_file: /etc/operator-test-runner/firewall.nft
+operator_test_runner_nft_unit: operator-test-runner-firewall.service

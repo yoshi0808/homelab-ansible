@@ -1,0 +1,17 @@
+# operator_test_runner: 試験用のユーザーの通信を落とすnftablesのtableを読み込む。
+# nftables.service は使わない(既定の /etc/nftables.conf は全体を消してから読み込むため)。
+[Unit]
+Description=Drop all network traffic of the operator-test user
+Documentation=file:///etc/operator-test-runner/firewall.nft
+After=local-fs.target nftables.service
+Before=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/operator-test-runner/firewall.nft
+ExecStop=-/usr/sbin/nft delete table inet operator_test_runner
+
+[Install]
+WantedBy=multi-user.target

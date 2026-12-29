@@ -541,6 +541,14 @@ semaphore_templates_catalog:
   - playbook: playbooks/operator_request_channel_server_setup.yml
     class: SEMI-SAFE
 
+  # --- operator_test_runner(2026-12-29) --------------------------------------
+  # Operatorの作業用コピーのコードを動かす試験用のユーザーをquoryに作る
+  # (ADR-020)。quoryだけに書き込み、サービスの再起動を伴わない。sudoersの
+  # 1行と、そのユーザーの通信だけを落とすnftablesのtableを足す。
+  # classはYoshinobu決定(2026-12-29)。引数なし、対象はplaybookのhosts: quory。
+  - playbook: playbooks/operator_test_runner_setup.yml
+    class: SEMI-SAFE
+
   # --- setup系: R7で新たにボタンを与える9本 ----------------------------------
   # 引数は空、対象は各playbookの hosts: に委ねる(R7。2026-08-04に -l を巡る
   # 混乱があったため)。classは既存3本のsetup系templateに倣いSEMI-SAFEで揃える。

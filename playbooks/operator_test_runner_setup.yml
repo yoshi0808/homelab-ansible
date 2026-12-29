@@ -1,0 +1,45 @@
+---
+# tester-gate: check-mode-native -- TS-009条件1(このplaybookはquory自身だけを
+# 変更し、他の既存本番serviceの再起動・reloadを伴わない。新しく足すunitは
+# 自分のnftables tableだけを作り直す)は満たすが、条件2(破壊的な本体操作を
+# 省いた検証には意味がない)は満たさない。ユーザー作成(`user`)、フォルダ作成
+# (`file`)、tmpfsのmount(`ansible.posix.mount`)、スクリプト・nftables・unit
+# の配備(`copy`)、sudoersの配備(`template`)、unitの有効化(`systemd_service`)、
+# パッケージ(`apt`)はいずれもAnsible標準のcheck_modeでプレビューできる --
+# roles/dev_investigate と同型の判断。書き込むtaskはすべて
+# roles/operator_test_runner/tasks/main.yml で `when: not ansible_check_mode`
+# によりゲートされる(TS-014。独立したtaskのみ)。
+# 詳細は docs/ai/policies/ansible_test_safety_policy.md。
+#
+# operator_test_runner_setup.yml
+#
+# 目的: Operatorの作業用コピーのコード(試験を含む)を動かす、試験用のユーザーを
+# quoryに作る。そのユーザーはトークン、鍵、sudo、通信に届かない。
+# 設計: docs/ai/reviews/operator_prohibitions/2026-12-29_002_runtime_approval_unit.md §4
+# 規範: ADR-020「operator-runtime の変え方」、execution_boundary_policy.md EXEC-060
+#
+# 対象: quoryのみ。
+#
+# 戻し方(このplaybookが足したものを外す。quoryでrootとして、この順に):
+#   1. 新しい回を止める: rm /etc/sudoers.d/operator-test-runner /usr/local/libexec/operator-test-run
+#   2. 残ったプロセスを止める: pkill -KILL -u operator-test
+#   3. 通信の規則を外す: systemctl disable --now operator-test-runner-firewall.service
+#      rm /etc/systemd/system/operator-test-runner-firewall.service && systemctl daemon-reload
+#      nft delete table inet operator_test_runner(残っていれば)
+#      rm -r /etc/operator-test-runner
+#   4. 作業フォルダ: umount /var/lib/operator-test-runner/work、/etc/fstab の該当行を消し、
+#      systemctl daemon-reload
+#   5. userdel operator-test、rm -r /var/lib/operator-test-runner
+#   6. /srv/operator-work(コピーと受け渡しのフォルダ /srv/operator-work/handoff)は、
+#      コピーを残すかを決めてから消す
+#   (nftables と python3-pytest のパッケージは残してよい)
+#
+# 実行: Semaphoreのテンプレート「SEMI-SAFE: Operator test runner setup」から。
+- name: Set up the operator test runner (quory only)
+  hosts: quory
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Run operator_test_runner role
+      ansible.builtin.import_role:
+        name: operator_test_runner

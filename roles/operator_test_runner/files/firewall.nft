@@ -1,0 +1,14 @@
+#!/usr/sbin/nft -f
+# operator_test_runner: 試験用のユーザー operator-test の送る通信を、loopbackも
+# 含めてすべて落とす。ほかのユーザーの通信には当たらない(socketの持ち主で照合する)。
+# 独立したtableなので、ほかのtableやfirewallの規則を消したり書き換えたりしない。
+# 先頭の2行で、このtableだけを作り直す(何度読み込んでも同じ状態になる)。
+table inet operator_test_runner
+delete table inet operator_test_runner
+
+table inet operator_test_runner {
+	chain output {
+		type filter hook output priority 0; policy accept;
+		meta skuid "operator-test" counter drop
+	}
+}

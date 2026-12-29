@@ -1,0 +1,7 @@
+# {{ ansible_managed }}
+# operator_test_runner: Operatorのユーザーが、試験用のユーザーとして、固定の
+# スクリプト1つを、40文字の16進数のcommit番号1つだけを引数にして動かす。
+# rootとしては動かさない。引数の照合はワイルドカードなので、16進数の文字の組を
+# 40個並べる(`*` は使わない)。スクリプトの中でも形を確かめ直す。
+Defaults!{{ operator_test_runner_script }} env_reset, !setenv, use_pty
+{{ operator_test_runner_operator_user }} ALL=({{ operator_test_runner_user }}:{{ operator_test_runner_user }}) NOPASSWD: {{ operator_test_runner_script }} {{ '[0-9a-f]' * 40 }}

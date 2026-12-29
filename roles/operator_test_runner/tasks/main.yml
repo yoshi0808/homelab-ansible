@@ -1,0 +1,255 @@
+---
+# operator_test_runner: Operatorの作業用コピーのコードを動かす試験用のユーザー。
+# 設計: docs/ai/reviews/operator_prohibitions/2026-12-29_002_runtime_approval_unit.md §4
+#
+# 置くもの: ユーザー、/srv/operator-work(コピーと受け渡し)、試験の作業フォルダ
+# (tmpfs)、試験を動かすスクリプト、sudoersの1行、通信を落とすnftablesのtableと
+# それを読み込むunit。
+# 変えないもの: Operatorのホームのモード。確かめるだけにし、満たさなければ止まる。
+
+- name: Fail unless Operator's home cannot be entered by other users
+  ansible.builtin.stat:
+    path: "{{ operator_test_runner_operator_home }}"
+  register: operator_test_runner_home_stat
+
+- name: Assert Operator's home has no execute bit for others
+  ansible.builtin.assert:
+    that:
+      - operator_test_runner_home_stat.stat.exists
+      - not operator_test_runner_home_stat.stat.xoth
+    fail_msg: >-
+      {{ operator_test_runner_operator_home }} can be entered by other users.
+      The test user would reach files there. Close it before running this role.
+
+- name: Install nftables (nft command only; nftables.service is not enabled)
+  ansible.builtin.apt:
+    name:
+      - nftables
+      - python3-pytest
+    state: present
+  when: not ansible_check_mode
+  tags: [destructive]
+
+- name: Create the test user (no login, no password, no extra groups)
+  ansible.builtin.user:
+    name: "{{ operator_test_runner_user }}"
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+    home: "{{ operator_test_runner_state_dir }}"
+    password: "!"
+    groups: []
+    comment: "Runs tests of Operator's working copy; no tokens, keys, sudo or network"
+  when: not ansible_check_mode
+  tags: [destructive]
+
+- name: Assert the test user has no ACL entry on Operator's home
+  ansible.builtin.command:
+    argv: [getfacl, --omit-header, --absolute-names, "{{ operator_test_runner_operator_home }}"]
+  register: operator_test_runner_home_acl
+  changed_when: false
+  check_mode: false
+
+- name: Fail if Operator's home grants anything to the test user
+  ansible.builtin.assert:
+    that:
+      - ("user:" ~ operator_test_runner_user ~ ":") not in operator_test_runner_home_acl.stdout
+      - ("group:" ~ operator_test_runner_user ~ ":") not in operator_test_runner_home_acl.stdout
+    fail_msg: "{{ operator_test_runner_operator_home }} has an ACL entry for {{ operator_test_runner_user }}."
+
+- name: Create the work root (root-owned)
+  ansible.builtin.file:
+    path: "{{ operator_test_runner_work_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: not ansible_check_mode
+  tags: [destructive]
+
+- name: Create the copy folder (Operator only; the test user cannot read it)
+  ansible.builtin.file:
+    path: "{{ operator_test_runner_copy_dir }}"
+    state: directory
+    owner: "{{ operator_test_runner_operator_user }}"
+    group: "{{ operator_test_runner_operator_user }}"
+    mode: "0700"
+  when: not ansible_check_mode
+  tags: [destructive]
+
+- name: Create the hand-off folder (Operator writes, the test user reads by group)
+  ansible.builtin.file:
+    path: "{{ operator_test_runner_handoff_dir }}"
+    state: directory
+    owner: "{{ operator_test_runner_operator_user }}"
+    group: "{{ operator_test_runner_user }}"
+    mode: "2750"
+  when: not ansible_check_mode
+  tags: [destructive]
+
+- name: Create the state folder (root-owned)
+  ansible.builtin.file:
+    path: "{{ operator_test_runner_state_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: not ansible_check_mode
+  tags: [destructive]
+
+- name: Create the lock file (in the root-owned folder; the test user cannot replace it)
+  ansible.builtin.file:
+    path: "{{ operator_test_runner_lock_file }}"
+    state: touch
+    owner: "{{ operator_test_runner_user }}"
+    group: "{{ operator_test_runner_user }}"
+    mode: "0600"
+    modification_time: preserve
+    access_time: preserve
+  when: not ansible_check_mode
+  tags: [destructive]
+
+- name: Create the run mount point
+  ansible.builtin.file:
+    path: "{{ operator_test_runner_run_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: not ansible_check_mode
+  tags: [destructive]
+
+# tmpfsのuid= / gid= は数字で書く(起動時に名前を引けなくても同じになる)。
+- name: Look up the test user's uid and gid
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ operator_test_runner_user }}"
+  when: not ansible_check_mode
+
+- name: Mount a size-limited tmpfs for test runs (owned by the test user)
+  ansible.posix.mount:
+    path: "{{ operator_test_runner_run_root }}"
+    src: tmpfs
+    fstype: tmpfs
+    opts: >-
+      size={{ operator_test_runner_run_size }},mode=0700,uid={{ ansible_facts.getent_passwd[operator_test_runner_user][1] }},gid={{
+      ansible_facts.getent_passwd[operator_test_runner_user][2] }},nosuid,nodev,noexec
+    state: mounted
+  when: not ansible_check_mode
+  tags: [destructive]
+
+- name: Create the script folder (root-owned)
+  ansible.builtin.file:
+    path: "{{ operator_test_runner_script | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: not ansible_check_mode
+  tags: [destructive]
+
+- name: Deploy the test runner script (root-owned, not writable by Operator)
+  ansible.builtin.copy:
+    src: operator-test-run
+    dest: "{{ operator_test_runner_script }}"
+    owner: root
+    group: root
+    mode: "0755"
+  when: not ansible_check_mode
+  tags: [destructive]
+
+- name: Deploy the sudoers rule (one script, one commit argument, as the test user)
+  ansible.builtin.template:
+    src: sudoers.j2
+    dest: "{{ operator_test_runner_sudoers }}"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+  when: not ansible_check_mode
+  tags: [destructive]
+
+# nftables.service の既定の設定は、読み込むときに全体を消す。有効なら、この
+# tableが黙って消えるので止まる(このroleはnftables.serviceを変えない)。
+- name: Check whether nftables.service is enabled
+  ansible.builtin.command:
+    argv: [systemctl, is-enabled, nftables.service]
+  register: operator_test_runner_nftables_enabled
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Fail if nftables.service is enabled (it would wipe the test user's table)
+  ansible.builtin.assert:
+    that:
+      - operator_test_runner_nftables_enabled.stdout | trim not in ['enabled', 'enabled-runtime']
+    fail_msg: >-
+      nftables.service is enabled. Its ruleset load can delete the operator_test_runner
+      table. Decide how the two should coexist before running this role.
+
+- name: Create the firewall rule folder
+  ansible.builtin.file:
+    path: "{{ operator_test_runner_nft_file | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: not ansible_check_mode
+  tags: [destructive]
+
+- name: Deploy the firewall table (drops only the test user's traffic)
+  ansible.builtin.copy:
+    src: firewall.nft
+    dest: "{{ operator_test_runner_nft_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/nft -c -f %s
+  register: operator_test_runner_nft_copy
+  when: not ansible_check_mode
+  tags: [destructive]
+
+- name: Deploy the unit that loads the firewall table
+  ansible.builtin.copy:
+    src: "{{ operator_test_runner_nft_unit }}"
+    dest: "/etc/systemd/system/{{ operator_test_runner_nft_unit }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: operator_test_runner_unit_copy
+  when: not ansible_check_mode
+  tags: [destructive]
+
+- name: Enable and start the firewall unit
+  ansible.builtin.systemd_service:
+    name: "{{ operator_test_runner_nft_unit }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: not ansible_check_mode
+  tags: [destructive]
+
+# 毎回読み込み直す。tableが外から消されていても、ここで戻る。ファイルは
+# 自分のtableだけを作り直すので、何度読み込んでも同じ状態になり、ほかの規則には触れない。
+- name: Load the firewall table (every run; restores it if it was removed)
+  ansible.builtin.command:
+    argv: [/usr/sbin/nft, -f, "{{ operator_test_runner_nft_file }}"]
+  changed_when: false
+  when: not ansible_check_mode
+  tags: [destructive]
+
+- name: Confirm the firewall table is loaded
+  ansible.builtin.command:
+    argv: [/usr/sbin/nft, list, table, inet, operator_test_runner]
+  register: operator_test_runner_nft_list
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Fail unless the drop rule for the test user is present
+  ansible.builtin.assert:
+    that:
+      - ('skuid "' ~ operator_test_runner_user ~ '"') in operator_test_runner_nft_list.stdout
+        or ('skuid ' ~ operator_test_runner_user) in operator_test_runner_nft_list.stdout
+      - "'drop' in operator_test_runner_nft_list.stdout"
+    fail_msg: "The operator_test_runner nftables table is not loaded as expected."
+  when: not ansible_check_mode

@@ -1,0 +1,133 @@
+#!/bin/bash
+# operator-test-run — Operatorの作業用コピーの試験を、試験用のユーザーで動かす。
+#
+# 呼び方(Operatorのユーザーから。sudoersはこの形だけを通す):
+#   sudo -n -u operator-test -g operator-test /usr/local/libexec/operator-test-run <commit 40桁>
+#
+# 前もってOperatorが、そのcommitを含むbundleを受け渡しのフォルダへ書く
+# (bundleはrefを要るので、commitを指しているHEADかbranchで作る):
+#   git -C /srv/operator-work/operator-runtime bundle create \
+#       /srv/operator-work/handoff/<commit>.bundle HEAD
+# 中身がどのcommitまでを含んでも、動かすのは引数のcommitだけである(下の2)。
+#
+# このスクリプトは最初から最後まで試験用のユーザーで動く。場所はすべて固定で、
+# 引数(commit番号)のほかは何も受け取らない。
+#   1. 前の回の残り(試験用のユーザーのプロセスと作業フォルダ)を片付けてから
+#      ロックを取る。前の回がまだ動いていれば、それも止める(新しい回が優先)。
+#      試験が残したプロセスがロックを握り続けても、次の回で必ず外れる。
+#   2. bundleから新しい作業フォルダへcloneし、指定のcommitを取り出して確かめる
+#   3. 通信なし・新しい権限なし・時間と資源の上限つきで試験を動かす
+#   4. 成否にかかわらず、作業フォルダと残ったプロセスを片付ける
+#
+# 終了コード: 試験の終了コード。2=引数か実行するユーザーが違う、
+#   75=ほかの回が動いている、76=bundleが無いか取り出せない、
+#   77=取り出したcommitが違う、124/137=時間切れ。
+# 設計: docs/ai/reviews/operator_prohibitions/2026-12-29_002_runtime_approval_unit.md §4
+
+set -euo pipefail
+umask 077
+exec </dev/null
+export PATH=/usr/local/bin:/usr/bin:/bin
+
+readonly RUNNER_USER=operator-test
+readonly HANDOFF_DIR=/srv/operator-work/handoff
+readonly RUN_ROOT=/var/lib/operator-test-runner/work
+readonly LOCK_FILE=/var/lib/operator-test-runner/lock
+readonly TEST_TIMEOUT=600
+readonly KILL_AFTER=10
+readonly LIMIT_VMEM_KB=2097152   # 2 GiB
+readonly LIMIT_CPU_SEC=900
+readonly LIMIT_NPROC=256
+readonly LIMIT_FSIZE_BLOCKS=1048576   # 512 MiB (1ブロック=512バイト)
+readonly SAFE_PATH=/usr/local/bin:/usr/bin:/bin
+
+die() { local code=$1; shift; echo "operator-test-run: $*" >&2; exit "$code"; }
+
+[[ $# -eq 1 && $1 =~ ^[0-9a-f]{40}$ ]] || die 2 "usage: operator-test-run <commit: 40 lowercase hex>"
+readonly COMMIT=$1
+[[ $(id -un) == "$RUNNER_USER" ]] || die 2 "must run as $RUNNER_USER"
+
+# 試験用のユーザーの、自分以外のプロセスをすべて止める。試験が自分を切り離して
+# 残っても、次の回まで持ち越させない。
+# 止めている間に増えたプロセスも取りこぼさないよう、残りが無くなるまで繰り返す。
+reap_others() {
+  local pid round left
+  for round in 1 2 3 4 5; do
+    left=0
+    for pid in $(pgrep -u "$RUNNER_USER" || true); do
+      [[ $pid == "$$" || $pid == "$BASHPID" ]] && continue
+      kill -9 "$pid" 2>/dev/null && left=1
+    done
+    (( left )) || return 0
+    sleep 0.2
+  done
+  echo "operator-test-run: warning: some $RUNNER_USER processes could not be stopped" >&2
+}
+
+# 作業フォルダは RUN_ROOT の直下の run.* だけを消す。試験が権限を外したファイルを
+# 残しても止まらないよう、権限を戻してから消し、消せなくても警告にとどめる。
+remove_run_dirs() {
+  local d
+  for d in "$RUN_ROOT"/run.*; do
+    [[ -e $d ]] || continue
+    [[ $d == "$RUN_ROOT"/run.* && ! -L $d ]] || continue
+    chmod -R u+rwX -- "$d" 2>/dev/null || true
+    rm -rf --one-file-system -- "$d" 2>/dev/null \
+      || echo "operator-test-run: warning: could not remove $d" >&2
+  done
+}
+
+# ロックのファイルはrootのフォルダにあり、試験用のユーザーは消せず、置き換えられない。
+reap_others
+remove_run_dirs
+exec 9>"$LOCK_FILE"
+flock -n 9 || die 75 "another run started at the same time"
+
+WORK=$(mktemp -d "$RUN_ROOT/run.XXXXXXXX")
+readonly WORK
+cleanup() {
+  local rc=$?
+  set +e
+  reap_others
+  remove_run_dirs
+  exit "$rc"
+}
+trap cleanup EXIT
+
+mkdir -m 700 "$WORK/home" "$WORK/tmp"
+
+# gitは、システムとユーザーの設定を読まず、hookを動かさない。
+git_clean() {
+  env -i PATH="$SAFE_PATH" HOME="$WORK/home" TMPDIR="$WORK/tmp" LANG=C.UTF-8 \
+    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
+    git -c core.hooksPath=/dev/null -c advice.detachedHead=false "$@" 9>&-
+}
+
+BUNDLE="$HANDOFF_DIR/$COMMIT.bundle"
+[[ -f $BUNDLE && ! -L $BUNDLE ]] || die 76 "bundle not found: $BUNDLE"
+
+git_clean clone --quiet --no-checkout --no-recurse-submodules "$BUNDLE" "$WORK/src" \
+  || die 76 "cannot clone the bundle"
+git_clean -C "$WORK/src" checkout --quiet --detach "$COMMIT" \
+  || die 76 "commit $COMMIT is not in the bundle"
+HEAD_NOW=$(git_clean -C "$WORK/src" rev-parse HEAD)
+[[ $HEAD_NOW == "$COMMIT" ]] || die 77 "checked out $HEAD_NOW, expected $COMMIT"
+[[ -d $WORK/src/tests ]] || die 76 "commit $COMMIT has no tests/ folder"
+
+echo "operator-test-run: testing $COMMIT"
+
+set +e
+(
+  cd "$WORK/src" || exit 76
+  ulimit -v "$LIMIT_VMEM_KB" -t "$LIMIT_CPU_SEC" -u "$LIMIT_NPROC" -f "$LIMIT_FSIZE_BLOCKS"
+  exec env -i PATH="$SAFE_PATH" HOME="$WORK/home" TMPDIR="$WORK/tmp" LANG=C.UTF-8 \
+    PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 \
+    timeout --kill-after="$KILL_AFTER" "$TEST_TIMEOUT" \
+    setsid --wait setpriv --no-new-privs \
+    python3 -m pytest -q -p no:cacheprovider tests 9>&-
+)
+rc=$?
+set -e
+
+echo "operator-test-run: finished $COMMIT rc=$rc"
+exit "$rc"
