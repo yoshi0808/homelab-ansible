@@ -11,6 +11,8 @@
 
 ## Now(進行中)
 
+**operator-runtimeを作業用コピーで直す仕組み(ADR-020改訂、`docs/ai/reviews/operator_prohibitions/2026-12-29_002_runtime_approval_unit.md`): 試験用のユーザーを quory に作り、届かないことを確かめる段階**。role `operator_test_runner` とテンプレート `SEMI-SAFE: Operator test runner setup` は push 済み(2e41c1d)。最初のジョブはホームのモードの確かめで止まり、その修正が 2e41c1d。quory での作業は Operator が行う: ジョブを流す前後の確かめ、試験用のユーザーから鍵・sudo・通信に届かないことの実機での確かめ(設計ファイルの「使い始める前にquoryで確かめること」)。結果が揃うまで、コピーで直す方法は使わない。
+
 **Semaphore 2.20.23(`docs/ai/reviews/semaphore_upgrade_2_20/`): 観測の条件はそろった。証拠の取得 → Tester の判定 → Auditor で閉じる段階**。版上げ後に最初に失敗したジョブ semaphore-2328 / 2329(2026-12-20、Alloy setup)で bundle が作られ、どちらにも一次調査の結果がある(2026-12-26 に `bundle-list` / `investigation-list` で確認)。Coordinator が dispatch(`bundle-show`)で証拠を取り、Tester の判定を経て Auditor で閉じる(requirement R6 の表)。
 
 **incident-inspect の codex モデルを `gpt-6.1-sol` へ上書き中**(`docs/ai/reviews/codex_model_override/2026-12-21_005_acceptance.md`)。2026-12-21から、Yoshinobuの判断。戻したら(IC-045)この行を消す。recovery-exec は既定のまま。

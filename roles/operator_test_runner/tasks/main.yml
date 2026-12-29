@@ -115,16 +115,6 @@
   when: not ansible_check_mode
   tags: [destructive]
 
-- name: Create the run mount point
-  ansible.builtin.file:
-    path: "{{ operator_test_runner_run_root }}"
-    state: directory
-    owner: root
-    group: root
-    mode: "0755"
-  when: not ansible_check_mode
-  tags: [destructive]
-
 # tmpfsのuid= / gid= は数字で書く(起動時に名前を引けなくても同じになる)。
 - name: Look up the test user's uid and gid
   ansible.builtin.getent:
@@ -132,6 +122,8 @@
     key: "{{ operator_test_runner_user }}"
   when: not ansible_check_mode
 
+# mount先のフォルダは、無ければこのtaskが作る。file moduleで所有者とモードを
+# 書かない(mount済みのときは、tmpfsのルートのほうを変えてしまう)。
 - name: Mount a size-limited tmpfs for test runs (owned by the test user)
   ansible.posix.mount:
     path: "{{ operator_test_runner_run_root }}"
@@ -251,11 +243,14 @@
   changed_when: false
   when: not ansible_check_mode
 
+# nft list はユーザーを番号で出す。上で引いたuidの規則が、1行の中でdropまで
+# 続いていることを、行全体で照合する。
 - name: Fail unless the drop rule for the test user is present
   ansible.builtin.assert:
     that:
-      - ('skuid "' ~ operator_test_runner_user ~ '"') in operator_test_runner_nft_list.stdout
-        or ('skuid ' ~ operator_test_runner_user) in operator_test_runner_nft_list.stdout
-      - "'drop' in operator_test_runner_nft_list.stdout"
+      - >-
+        operator_test_runner_nft_list.stdout is
+        search('(?m)^[ \t]*meta skuid ' ~ ansible_facts.getent_passwd[operator_test_runner_user][1]
+        ~ ' counter packets [0-9]+ bytes [0-9]+ drop[ \t]*$')
     fail_msg: "The operator_test_runner nftables table is not loaded as expected."
   when: not ansible_check_mode

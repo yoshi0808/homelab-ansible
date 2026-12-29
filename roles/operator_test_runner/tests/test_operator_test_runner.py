@@ -152,6 +152,50 @@ class FirewallFile(unittest.TestCase):
         self.assertIn("ExecStop=-/usr/sbin/nft delete table inet operator_test_runner", unit)
 
 
+class FirewallLoadedCheck(unittest.TestCase):
+    """The last assert in tasks/main.yml, evaluated against `nft list table` output."""
+
+    RULE = "meta skuid 995 counter packets 0 bytes 0 drop"  # as printed on quory
+
+    def holds(self, *rules, uid="995"):
+        tasks = yaml.safe_load((ROLE_DIR / "tasks" / "main.yml").read_text())
+        task = next(t for t in tasks if t["name"] == "Fail unless the drop rule for the test user is present")
+        env = jinja2.Environment(undefined=jinja2.StrictUndefined)
+        env.tests["search"] = lambda v, pat: re.search(pat, v) is not None
+        lines = ["table inet operator_test_runner {", "\tchain output {",
+                 "\t\ttype filter hook output priority filter; policy accept;",
+                 *("\t\t" + r for r in rules), "\t}", "}"]
+        user = DEFAULTS["operator_test_runner_user"]
+        ctx = {"operator_test_runner_user": user,
+               "ansible_facts": {"getent_passwd": {user: ["x", uid, uid, "", "/", "/usr/sbin/nologin"]}},
+               "operator_test_runner_nft_list": {"stdout": "\n".join(lines)}}
+        return all(env.compile_expression(c)(**ctx) for c in task["ansible.builtin.assert"]["that"])
+
+    def test_accepts_the_real_output(self):
+        self.assertTrue(self.holds(self.RULE))
+        self.assertTrue(self.holds("meta skuid 995 counter packets 12 bytes 3456 drop"))
+        self.assertTrue(self.holds(self.RULE.replace("995", "990"), uid="990"))  # the uid is not fixed
+
+    def test_rejects_no_rule_or_no_drop(self):
+        self.assertFalse(self.holds())
+        self.assertFalse(self.holds("meta skuid 995 counter packets 0 bytes 0"))
+        self.assertFalse(self.holds("meta skuid 995 counter packets 0 bytes 0 accept"))
+
+    def test_rejects_another_uid(self):
+        for listed, uid in (("994", "995"), ("995", "99"), ("995", "95"), ("99", "995"), ("9950", "995")):
+            self.assertFalse(self.holds(self.RULE.replace("995", listed), uid=uid), (listed, uid))
+        self.assertFalse(self.holds(self.RULE.replace("skuid 995", "skuid != 995")))
+
+    def test_rejects_drop_on_another_line(self):
+        self.assertFalse(self.holds("meta skuid 995 counter packets 0 bytes 0", "drop"))
+        self.assertFalse(self.holds("meta skuid 995 counter packets 0 bytes 0 accept",
+                                    "meta skuid 994 counter packets 0 bytes 0 drop"))
+
+    def test_rejects_a_rule_that_drops_only_part_of_the_traffic(self):
+        self.assertFalse(self.holds("meta skuid 995 tcp dport 443 counter packets 0 bytes 0 drop"))
+        self.assertFalse(self.holds("tcp dport 443 meta skuid 995 counter packets 0 bytes 0 drop"))
+
+
 class PlaybookAndCatalog(unittest.TestCase):
     def test_playbook_targets_quory_only(self):
         plays = yaml.safe_load(PLAYBOOK.read_text())
@@ -180,6 +224,13 @@ class PlaybookAndCatalog(unittest.TestCase):
         for opt in ("nosuid", "nodev", "noexec", "mode=0700", "size="):
             self.assertIn(opt, mount["opts"])
         self.assertIn("getent_passwd", mount["opts"])  # numeric uid/gid
+
+    def test_mounted_run_root_is_not_touched_by_the_file_module(self):
+        # on a second run the path is the tmpfs root, owned by the test user
+        tasks = yaml.safe_load((ROLE_DIR / "tasks" / "main.yml").read_text())
+        paths = [t["ansible.builtin.file"]["path"] for t in tasks if "ansible.builtin.file" in t]
+        self.assertTrue(paths)
+        self.assertNotIn("{{ operator_test_runner_run_root }}", paths)
 
     def test_home_acl_checks_user_and_group(self):
         text = (ROLE_DIR / "tasks" / "main.yml").read_text()
