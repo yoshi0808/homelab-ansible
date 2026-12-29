@@ -29,7 +29,8 @@
 #
 # NOTE (pre-deploy check): confirm the absolute paths of the new binaries on
 # this node match the paths below (they must match EXACTLY for sudoers to
-# match): `command -v pvesr qm pvenode pvecm pvesm zpool zfs stat journalctl`.
+# match): `command -v pvesr qm pvenode pvecm pvesm zpool zfs stat journalctl
+# ha-manager corosync-cfgtool corosync-quorumtool`.
 # Expected paths,
 # fixed here and in recovery-investigate-dispatch-pve.sh.j2:
 #   /usr/bin/pvesr    /usr/bin/pvenode    /usr/bin/pvecm
@@ -42,6 +43,10 @@
 # assumption was wrong for pvesm. qm was corrected /usr/bin -> /usr/sbin after
 # target preflight on both pve nodes (2026-07-15_024). If tester's `command -v`
 # finds any other path, update the matching line here and in the dispatch script.
+#
+# NOTE (pre-deploy check): corosync-cfgtool and corosync-quorumtool are
+# expected at /usr/sbin (Debian corosync package). Confirm with `command -v`
+# on this node; the dispatch script uses the same paths.
 #
 # NOTE (pre-deploy check): confirm all five journalctl target units below
 # exist on this node (`systemctl list-units --all 'pvescheduler*' 'pvestatd*'
@@ -59,6 +64,15 @@ recovery-exec ALL=(root) NOPASSWD: /usr/local/sbin/homelab-stale-libs ""
 recovery-exec ALL=(root) NOPASSWD: /usr/bin/pvesh get /cluster/status --output-format json
 recovery-exec ALL=(root) NOPASSWD: /usr/bin/pvesh get /cluster/resources --output-format json
 recovery-exec ALL=(root) NOPASSWD: /usr/sbin/ha-manager status
+recovery-exec ALL=(root) NOPASSWD: /usr/sbin/ha-manager config
+recovery-exec ALL=(root) NOPASSWD: /usr/sbin/corosync-cfgtool -s
+recovery-exec ALL=(root) NOPASSWD: /usr/sbin/corosync-quorumtool -s
+recovery-exec ALL=(root) NOPASSWD: /usr/sbin/zpool status
+# node-tasks: the limit is 1..999 with no leading zero. Each line is one
+# digit count, using character classes only (no `*`, which would span spaces).
+recovery-exec ALL=(root) NOPASSWD: /usr/bin/pvenode task list --limit [1-9]
+recovery-exec ALL=(root) NOPASSWD: /usr/bin/pvenode task list --limit [1-9][0-9]
+recovery-exec ALL=(root) NOPASSWD: /usr/bin/pvenode task list --limit [1-9][0-9][0-9]
 recovery-exec ALL=(root) NOPASSWD: /usr/bin/pvesr status
 recovery-exec ALL=(root) NOPASSWD: /usr/bin/pvesr list
 recovery-exec ALL=(root) NOPASSWD: /usr/bin/pvecm status

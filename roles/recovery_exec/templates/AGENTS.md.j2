@@ -43,6 +43,7 @@ System checks:
 - `load` — CPU load average (uptime)
 - `network` — IP addresses, routes, DNS
 - `ports` — listening ports (ss -ltnup)
+- `ports-process` — the same listing run as root, so it also shows the process of sockets owned by other users
 - `journal-system` — recent OS-level warnings/errors
 - `dmesg` — last 50 kernel log lines (OOM killer etc., via journalctl -k)
 - `journal-ssh <window>` — up to 300 lines of SSH transport logs for one
@@ -110,6 +111,7 @@ System checks:
 - `load` — CPU load average
 - `network` — IP addresses, routes, DNS
 - `ports` — listening ports
+- `ports-process` — the same listing run as root, so it also shows the process of sockets owned by other users
 - `journal-system` — recent OS-level warnings/errors
 - `dmesg` — last 50 kernel log lines (OOM killer etc., via journalctl -k)
 - `journal-ssh <window>` — up to 300 lines of SSH transport logs for one
@@ -224,6 +226,9 @@ Cluster / HA:
 - `cluster-resources` — `pvesh get /cluster/resources` (all VMs/storage/nodes with status)
 - `cluster-quorum` — `pvecm status` (corosync quorum / node membership, transport-level view)
 - `ha-status` — `ha-manager status` (HA manager state)
+- `ha-config` — `ha-manager config` (configured HA resources, to compare with `ha-status`)
+- `corosync-links` — `corosync-cfgtool -s` (per-link status of the corosync rings)
+- `corosync-quorum` — `corosync-quorumtool -s` (quorum state as corosync sees it)
 
 Replication (pve1↔pve2 pairwise — check from both nodes):
 - `replication-status` — `pvesr status` (replication jobs: state, last sync, errors)
@@ -234,6 +239,7 @@ VM / task detail:
 - `vm-status <vmid>` — runtime status for one VM
 - `vm-config <vmid>` — read-only configuration for one VM
 - `vm-tasks <vmid> <limit>` — recent tasks for one VM; `<limit>` is 1..2000
+- `node-tasks <limit>` — recent tasks on the whole node (backups, migrations), not tied to one VM; `<limit>` is 1..999
 - `task-log <UPID>` — log for one exact Proxmox task UPID
 - `vm-conf-stat <vmid>` — metadata for `/etc/pve/qemu-server/<vmid>.conf` (does not print or change the config)
 
@@ -241,6 +247,7 @@ Storage / ZFS:
 - `storage-status` — `pvesm status` (all storages: enabled, type, capacity)
 - `storage-status-one <storage>` — status for one storage ID
 - `zpool-health` — `zpool status -x` (only unhealthy pools; "all pools are healthy" when OK)
+- `zpool-status` — `zpool status` (all pools, including scrub results and error counts)
 - `zfs-list` — `zfs list` (datasets/volumes; useful to confirm a replication target exists)
 - `zfs-list-vm <vmid>` — `zfs list` filtered to datasets/volumes belonging to one VM
 

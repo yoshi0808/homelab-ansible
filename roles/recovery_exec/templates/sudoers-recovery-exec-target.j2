@@ -13,3 +13,4 @@
 # stale-libs is deliberately the only added privileged inspection command.
 # Empty sudoers arguments reject every operand before the script is started.
 {{ recovery_exec_user }} ALL=(root) NOPASSWD: /usr/local/sbin/homelab-stale-libs ""
+{{ recovery_exec_user }} ALL=(root) NOPASSWD: /usr/bin/ss -ltnup

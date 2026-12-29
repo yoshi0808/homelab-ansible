@@ -11,7 +11,8 @@
 # Privileged arms run `sudo -n <absolute path> <fixed verb> <validated
 # operand>` with argv assembled positionally (never eval). Phase 1 commands
 # remain listed 1:1 without wildcards. Phase 2 sudoers wildcards appear only
-# in operand positions after a fixed read-only verb; this dispatch's regex /
+# in operand positions after a fixed read-only verb (node-tasks uses digit
+# character classes, no `*`); this dispatch's regex /
 # allowlist validation is the primary security gate. The replication-log arm
 # reads the world-readable fixed Proxmox log directory directly without sudo.
 # Absolute binary paths and journalctl target units are pre-deploy check items
@@ -116,6 +117,12 @@ valid_limit() {
   [[ "$1" =~ ^[0-9]{1,4}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 2000 ))
 }
 
+# node-tasks limit: 1..999 with no leading zero, so it matches one of the
+# three character-class sudoers lines exactly.
+valid_node_task_limit() {
+  [[ "$1" =~ ^[1-9][0-9]{0,2}$ ]]
+}
+
 case "$check" in
   cluster-status)
     [[ -z "$p1" && -z "$p2" ]] || deny_count
@@ -128,6 +135,10 @@ case "$check" in
   ha-status)
     [[ -z "$p1" && -z "$p2" ]] || deny_count
     sudo -n /usr/sbin/ha-manager status
+    ;;
+  ha-config)
+    [[ -z "$p1" && -z "$p2" ]] || deny_count
+    sudo -n /usr/sbin/ha-manager config
     ;;
   # --- Replication (pvesr) ---
   replication-status)
@@ -165,10 +176,23 @@ case "$check" in
     valid_upid "$p1" || deny_invalid UPID
     sudo -n /usr/bin/pvenode task log "$p1"
     ;;
+  node-tasks)
+    [[ -n "$p1" && -z "$p2" ]] || deny_count
+    valid_node_task_limit "$p1" || deny_invalid limit
+    sudo -n /usr/bin/pvenode task list --limit "$p1"
+    ;;
   # --- Cluster quorum / storage (corosync view + storage inventory) ---
   cluster-quorum)
     [[ -z "$p1" && -z "$p2" ]] || deny_count
     sudo -n /usr/bin/pvecm status
+    ;;
+  corosync-links)
+    [[ -z "$p1" && -z "$p2" ]] || deny_count
+    sudo -n /usr/sbin/corosync-cfgtool -s
+    ;;
+  corosync-quorum)
+    [[ -z "$p1" && -z "$p2" ]] || deny_count
+    sudo -n /usr/sbin/corosync-quorumtool -s
     ;;
   storage-status)
     [[ -z "$p1" && -z "$p2" ]] || deny_count
@@ -183,6 +207,10 @@ case "$check" in
   zpool-health)
     [[ -z "$p1" && -z "$p2" ]] || deny_count
     sudo -n /usr/sbin/zpool status -x
+    ;;
+  zpool-status)
+    [[ -z "$p1" && -z "$p2" ]] || deny_count
+    sudo -n /usr/sbin/zpool status
     ;;
   zfs-list)
     [[ -z "$p1" && -z "$p2" ]] || deny_count

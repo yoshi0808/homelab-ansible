@@ -124,6 +124,11 @@ case "$cmd" in
   ports)
     ss -ltnup
     ;;
+  ports-process)
+    # Same listing as ports, run as root so sockets owned by other users show
+    # their process. Fixed arguments; matches one sudoers line exactly.
+    sudo -n /usr/bin/ss -ltnup
+    ;;
   kernel-status)
     kernel_status
     ;;

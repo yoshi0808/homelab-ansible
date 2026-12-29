@@ -71,6 +71,11 @@ valid_limit() {
   [[ "$1" =~ ^[0-9]{1,4}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 2000 ))
 }
 
+# node-tasks limit: 1..999, no leading zero (same rule as the dispatch).
+valid_node_task_limit() {
+  [[ "$1" =~ ^[1-9][0-9]{0,2}$ ]]
+}
+
 run_remote() {
   local remote_command="$1"
   exec ssh -T \
@@ -88,7 +93,8 @@ run_remote() {
 case "$check" in
   cluster-status|cluster-resources|ha-status|\
 replication-status|replication-list|cluster-quorum|\
-storage-status|zpool-health|zfs-list|\
+corosync-links|corosync-quorum|ha-config|\
+storage-status|zpool-health|zpool-status|zfs-list|\
 journal-replication|journal-system|journal-cluster|\
 users|unit-files|forced-command-keys)
     (( argc == 1 )) || deny_count
@@ -109,6 +115,11 @@ users|unit-files|forced-command-keys)
     valid_vmid "$p1" || deny_invalid vmid
     valid_limit "$p2" || deny_invalid limit
     run_remote "$check $p1 $p2"
+    ;;
+  node-tasks)
+    (( argc == 2 )) || deny_count
+    valid_node_task_limit "$p1" || deny_invalid limit
+    run_remote "$check $p1"
     ;;
   task-log)
     (( argc == 2 )) || deny_count
