@@ -173,7 +173,10 @@
       ansible.builtin.set_fact:
         monnie_package_update_weekly_results: >-
           {{ monnie_package_update_weekly_results + [{'product': monnie_package_update_weekly_product, 'transaction_id': monnie_package_update_weekly_id,
-             'reason': monnie_package_update_weekly_reason,
+             'reason': monnie_package_update_weekly_reason ~
+               ((' Grafana provisioning: ' ~ (monnie_package_update_run_result.grafana_log_checks | to_json))
+                if monnie_package_update_run_result.grafana_log_checks | default([]) |
+                   selectattr('summary.count', 'gt', 0) | list | length > 0 else ''),
              'outcome': monnie_package_update_weekly_outcome, 'lock_acquired': monnie_package_update_weekly_owned,
              'lock_released': monnie_package_update_weekly_released,
              'phase': monnie_package_update_run_result.phase | default('none')}] }}

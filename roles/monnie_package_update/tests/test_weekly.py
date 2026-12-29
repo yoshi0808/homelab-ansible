@@ -13,7 +13,7 @@ import yaml
 REPO = Path(__file__).resolve().parents[3]
 CASES = ['none', 'applied', 'recovered', 'restore_failed', 'timeout', 'old_state', 'prom_collection',
          'prom_recovered', 'prom_lock_left', 'prom_upgraded', 'prom_track', 'prom_mismatch', 'prom_unknown', 'lock_busy', 'proxmox', 'failed24h', 'monthly', 'query_failure', 'full200', 'malformed',
-         'before_stop', 'before_continue', 'monthly_after_lock', 'release_failure', 'unreachable', 'acquisition_unreachable', 'monthly_release_failure', 'check']
+         'before_stop', 'before_continue', 'monthly_after_lock', 'release_failure', 'unreachable', 'acquisition_unreachable', 'monthly_release_failure', 'check', 'grafana_recovered', 'grafana_zero']
 
 
 def run(case, work):
@@ -35,8 +35,9 @@ def run(case, work):
   ansible.builtin.set_fact:
     monnie_package_update_run_result:
       transaction_id: "{{ 'old-id' if fixture_case == 'old_state' else monnie_package_update_run_id }}"
-      outcome: "{{ 'failed_before_apply' if fixture_case in ['before_stop', 'before_continue'] and monnie_package_update_weekly_product == 'unpoller' else 'applied' if fixture_case == 'applied' and monnie_package_update_weekly_product == 'unpoller' else 'rolled_back_verified' if fixture_case == 'recovered' and monnie_package_update_weekly_product == 'unpoller' else 'stopped' if fixture_case in ['restore_failed', 'timeout'] else 'no_update' }}"
-      phase: "{{ 'aborted' if fixture_case in ['before_stop', 'before_continue'] and monnie_package_update_weekly_product == 'unpoller' else 'apply_started' if fixture_case in ['timeout', 'restore_failed'] else 'rolled_back' if fixture_case == 'recovered' else 'verified' }}"
+      outcome: "{{ 'rolled_back_verified' if fixture_case == 'grafana_recovered' and monnie_package_update_weekly_product == 'grafana' else 'failed_before_apply' if fixture_case in ['before_stop', 'before_continue'] and monnie_package_update_weekly_product == 'unpoller' else 'applied' if fixture_case == 'applied' and monnie_package_update_weekly_product == 'unpoller' else 'rolled_back_verified' if fixture_case == 'recovered' and monnie_package_update_weekly_product == 'unpoller' else 'stopped' if fixture_case in ['restore_failed', 'timeout'] else 'no_update' }}"
+      phase: "{{ 'aborted' if fixture_case in ['before_stop', 'before_continue'] and monnie_package_update_weekly_product == 'unpoller' else 'apply_started' if fixture_case in ['timeout', 'restore_failed'] else 'rolled_back' if fixture_case in ['recovered', 'grafana_recovered'] else 'verified' }}"
+      grafana_log_checks: "{{ [{'verification': 'update', 'summary': {'count': 1, 'groups': [{'logger': ['provisioning.dashboard'], 'level': ['error'], 'count': 1}]}}, {'verification': 'rollback', 'summary': {'count': 0, 'groups': []}}] if fixture_case == 'grafana_recovered' and monnie_package_update_weekly_product == 'grafana' else [{'verification': 'update', 'summary': {'count': 0, 'groups': []}}] if fixture_case == 'grafana_zero' and monnie_package_update_weekly_product == 'grafana' else [] }}"
       outside_series: ["99.99.0"]
       keep_lock: "{{ fixture_case in ['restore_failed', 'timeout'] }}"
 - name: Make shared lock release fail at the filesystem boundary
@@ -47,7 +48,7 @@ def run(case, work):
 - name: Fail after a verified automatic rollback as the real role does
   ansible.builtin.fail:
     msg: fixture recovery
-  when: fixture_case == 'recovered' and monnie_package_update_weekly_product == 'unpoller'
+  when: (fixture_case == 'recovered' and monnie_package_update_weekly_product == 'unpoller') or (fixture_case == 'grafana_recovered' and monnie_package_update_weekly_product == 'grafana')
 ''')
     prom = root / 'roles/prometheus_update_check/tasks'
     prom.mkdir(parents=True)
@@ -146,13 +147,19 @@ else:
         return
     results = json.loads((root / 'summary.json').read_text())
     assert len(results) == 5, root
-    assert result.returncode == (0 if case in ['none', 'applied', 'prom_upgraded'] else 2), root
+    assert result.returncode == (0 if case in ['none', 'applied', 'prom_upgraded', 'grafana_zero'] else 2), root
     if case == 'none': assert all(r['outcome'] == 'no_update' for r in results), root
     if case == 'applied': assert results[0]['outcome'] == 'applied', root
     if case in ['before_stop', 'before_continue']:
         assert results[0]['outcome'] == 'failed_before_apply', root
         assert results[1]['outcome'] == ('no_update' if case == 'before_continue' else 'skipped'), root
     if case == 'recovered': assert results[0]['outcome'] == 'rolled_back_verified' and results[1]['outcome'] == 'no_update', root
+    if case == 'grafana_recovered':
+        grafana = next(row for row in results if row['product'] == 'grafana')
+        assert grafana['outcome'] == 'rolled_back_verified', root
+        assert all('Grafana provisioning:' not in row['reason'] for row in results if row['product'] != 'grafana'), root
+        assert 'provisioning.dashboard' in grafana['reason'] and 'rollback' in grafana['reason'], root
+        assert results[-1]['outcome'] == 'no_update', root
     if case in ['restore_failed', 'timeout', 'release_failure', 'monthly_release_failure', 'old_state']:
         assert results[0]['outcome'] == 'stopped' and all(r['outcome'] == 'skipped' for r in results[1:]), root
     if case in ['prom_collection', 'prom_lock_left', 'prom_track', 'prom_mismatch', 'prom_unknown']: assert results[-1]['outcome'] == 'stopped', root
@@ -164,6 +171,11 @@ else:
     if case == 'lock_busy':
         assert results[0]['outcome'] == 'skipped' and all(r['outcome'] == 'skipped' for r in results), root
     text = (root / 'summary.txt').read_text()
+    if case == 'grafana_zero':
+        assert 'Grafana provisioning:' not in text, root
+        assert all('Grafana provisioning:' not in row['reason'] for row in results), root
+    if case == 'grafana_recovered':
+        assert 'provisioning.dashboard' in text and 'error' in text and 'rollback' in text, root
     assert '系列外' not in text and 'outside_series' not in text and '99.99.0' not in text
     expected_notice = case in ['restore_failed', 'timeout', 'release_failure', 'monthly_release_failure', 'prom_lock_left']
     assert ('共有lock:' in text) == expected_notice, root

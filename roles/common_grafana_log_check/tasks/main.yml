@@ -1,0 +1,6 @@
+---
+# Input: common_grafana_log_check_lines. Output is safe to show without no_log.
+- name: Summarize provisioning failures without publishing journal content
+  ansible.builtin.set_fact:
+    common_grafana_log_check_summary: "{{ common_grafana_log_check_lines | grafana_provisioning_summary }}"
+  no_log: true

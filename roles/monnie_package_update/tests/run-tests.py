@@ -13,6 +13,8 @@ import sys
 import tempfile
 import yaml
 
+from grafana_logs import PRIVATE_BODY
+
 REPO = Path(__file__).resolve().parents[3]
 TESTS = Path(__file__).resolve().parent
 SCENARIOS = {
@@ -29,6 +31,8 @@ SCENARIOS = {
     'auto_rollback': {'health_new_fail': True},
     'restart_rollback': {'restart_failure': True},
     'provision_rollback': {'provision_failure': True},
+    'journal_recovery': {'provision_failure': True, 'provision_old_failure': True, 'journal_recovery': True},
+    'journal_next_product': {'provision_failure': True, 'next_product': True},
     'rollback_failure': {'health_new_fail': True, 'rollback_fail': True},
     'rollback_timeout': {'health_new_fail': True, 'rollback_timeout': 124},
     'rollback_health_failure': {'health_new_fail': True, 'health_old_fail': True},
@@ -172,6 +176,32 @@ def execute(name, settings, workspace):
                 'content': '{{ monnie_package_update_run_result | to_json }}',
                 'dest': str(root / 'failure-contract.json'), 'mode': '0600'}}]}]
         playbook.write_text(yaml.safe_dump(data, sort_keys=False))
+    if settings.get('next_product'):
+        # Two invocations on the same host/play exercise set_fact lifetime, as
+        # the weekly engine does. Use real roles and only local fixture commands.
+        next_config = {'product': 'alloy', 'current': '1.0.0', 'versions': ['1.0.1', '1.0.0']}
+        data = yaml.safe_load(playbook.read_text())
+        data[0]['roles'] = []
+        data[0]['tasks'] = [
+            {'name': 'Recover first product', 'block': [
+                {'name': 'Run Grafana engine', 'ansible.builtin.include_role': {'name': 'monnie_package_update'}}],
+             'rescue': [{'name': 'Require verified recovery', 'ansible.builtin.assert': {
+                 'that': 'monnie_package_update_run_result.outcome == "rolled_back_verified"'}}]},
+            {'name': 'Save first result', 'ansible.builtin.copy': {
+                'content': '{{ monnie_package_update_run_result | to_json }}',
+                'dest': str(root / 'first-result.json'), 'mode': '0600'}},
+            {'name': 'Select next fixture product', 'ansible.builtin.copy': {
+                'content': json.dumps(next_config), 'dest': str(root / 'config.json'), 'mode': '0600'}},
+            {'name': 'Select next fixture machine', 'ansible.builtin.copy': {
+                'content': json.dumps({'version': '1.0.0', 'active': True}),
+                'dest': str(root / 'machine.json'), 'mode': '0600'}},
+            {'name': 'Run next product engine', 'ansible.builtin.include_role': {'name': 'monnie_package_update'},
+             'vars': {'monnie_package_update_product': 'alloy'}},
+            {'name': 'Save next result', 'ansible.builtin.copy': {
+                'content': '{{ monnie_package_update_run_result | to_json }}',
+                'dest': str(root / 'next-result.json'), 'mode': '0600'}},
+        ]
+        playbook.write_text(yaml.safe_dump(data, sort_keys=False))
     env = {**os.environ, 'MONNIE_FIXTURE_ROOT': str(root), 'ANSIBLE_NOCOLOR': '1',
            'ANSIBLE_LOCAL_TEMP': str(root / 'ansible-local'),
            'ANSIBLE_REMOTE_TEMP': str(root / 'ansible-remote'), 'ANSIBLE_PIPELINING': 'true'}
@@ -180,6 +210,16 @@ def execute(name, settings, workspace):
         command.append('--check')
     proc = subprocess.run(command, env=env, capture_output=True, text=True, timeout=240)
     (root / 'ansible.log').write_text(proc.stdout + proc.stderr)
+    assert PRIVATE_BODY not in proc.stdout + proc.stderr, root / 'ansible.log'
+    if settings.get('next_product'):
+        assert proc.returncode == 0, root / 'ansible.log'
+        first = json.loads((root / 'first-result.json').read_text())
+        following = json.loads((root / 'next-result.json').read_text())
+        assert first['grafana_log_checks'][0]['summary']['count'] == 1
+        assert following['grafana_log_checks'] == [] and following['phase'] == 'verified', following
+        following_output = proc.stdout.split('TASK [Run next product engine]')[1]
+        assert 'Grafana provisioning:' not in following_output and 'provisioning.dashboard' not in following_output
+        return name
     calls = [json.loads(line) for line in (root / 'calls.jsonl').read_text().splitlines()] if (root / 'calls.jsonl').exists() else []
     installed = json.loads((root / 'machine.json').read_text())
     state_path = root / 'state' / f'{product}.json'
@@ -210,7 +250,7 @@ def execute(name, settings, workspace):
         assert len(installs) == 2
         assert installed['version'] == config['current'] and installed['active']
         assert (root / 'grafana.db').read_text() == 'db-' + config['current']
-    elif name in ['rollback_failure', 'rollback_timeout', 'rollback_health_failure', 'loki_missing_marker', 'unpoller_target_missing', 'alloy_redirect']:
+    elif name in ['journal_recovery', 'rollback_failure', 'rollback_timeout', 'rollback_health_failure', 'loki_missing_marker', 'unpoller_target_missing', 'alloy_redirect']:
         expected_phase = 'rollback_started'
         assert len(installs) == 2
         if name == 'rollback_failure':
@@ -252,6 +292,22 @@ def execute(name, settings, workspace):
         assert installed['version'] == expected_version, installed
     if name == 'inspect_latest':
         assert '13.4.1' in proc.stdout and 'no_update_in_series' in proc.stdout
+    if not settings.get('provision_failure'):
+        assert 'Grafana provisioning:' not in proc.stdout, root / 'ansible.log'
+    if settings.get('provision_failure'):
+        # Check the failing assertion, notification body, and final failure
+        # separately. The new-version summary must survive a successful restore.
+        markers = ['TASK [monnie_package_update : Require no provisioning errors in the post-restart journal]',
+                   'TASK [monnie_package_update : [suppressed] Show notification instead of sending]',
+                   'TASK [monnie_package_update : Preserve unsuccessful result after notification]']
+        for marker in markers:
+            section = proc.stdout.split(marker)[1].split('\nTASK [')[0]
+            assert 'provisioning.dashboard' in section and 'error' in section and 'count' in section, (marker, root)
+        assert '"verification": "update"' in proc.stdout.replace('\\"', '"'), root
+        if settings.get('journal_recovery'):
+            assert 'provisioning.stub' in proc.stdout and 'warn' in proc.stdout, root
+        else:
+            assert '"verification": "rollback"' in proc.stdout.replace('\\"', '"'), root
     if settings.get('auto_minor'):
         assert state['phase'] == 'rolled_back' and installed['version'] == config['current'] and installed['active']
         assert len(installs) == 2 and '--allow-downgrades' in installs[1]['args']
@@ -337,6 +393,48 @@ def execute(name, settings, workspace):
         assert state['phase'] == 'verified' and state['transaction_id'] != original_transaction
         generations = list((root / 'state' / product).iterdir())
         assert len(generations) == 1 and generations[0].name == state['transaction_id'], generations
+        assert not (root / 'lock').exists()
+    if settings.get('journal_recovery'):
+        assert state['phase'] == 'rollback_started'
+        assert installed['version'] == config['current'] and installed['active']
+        assert (root / 'grafana.db').read_text() == 'db-' + config['current']
+        original_backup = Path(state['db_path'])
+        assert original_backup.read_text() == 'db-' + config['current']
+        assert [p.read_text() for p in Path(state['backup_dir']).glob('before-rollback-*/grafana.db')] == ['db-13.3.10']
+        (root / 'grafana.db').write_text('db-after-failed-rollback')
+        config['provision_failure'] = config['provision_old_failure'] = False
+        (root / 'config.json').write_text(json.dumps(config))
+        variables['monnie_package_update_operation'] = 'rollback'
+        playbook.write_text(yaml.safe_dump([{'name': 'Recover failed journal verification', 'hosts': 'fixture',
+                                           'gather_facts': False, 'vars': variables,
+                                           'roles': ['monnie_package_update']}], sort_keys=False))
+        second = subprocess.run(command, env=env, capture_output=True, text=True, timeout=240)
+        (root / 'rollback.log').write_text(second.stdout + second.stderr)
+        assert second.returncode == 0, root / 'rollback.log'
+        restored = json.loads(state_path.read_text())
+        assert restored['phase'] == 'rolled_back' and restored['transaction_id'] == state['transaction_id']
+        assert (root / 'grafana.db').read_text() == 'db-' + config['current']
+        saved_dbs = [p.read_text() for p in Path(state['backup_dir']).glob('before-rollback-*/grafana.db')]
+        assert sorted(saved_dbs) == sorted(['db-13.3.10', 'db-after-failed-rollback']), saved_dbs
+        # Changes made after rollback become the next transaction's backup.
+        (root / 'grafana.db').write_text('db-after-manual-rollback')
+        variables['monnie_package_update_operation'] = 'update'
+        variables['monnie_package_update_version'] = state['target_version']
+        playbook.write_text(yaml.safe_dump([{'name': 'Retry same target after one rollback', 'hosts': 'fixture',
+                                           'gather_facts': False, 'vars': variables,
+                                           'roles': ['monnie_package_update']}], sort_keys=False))
+        third = subprocess.run(command, env=env, capture_output=True, text=True, timeout=240)
+        (root / 'retry.log').write_text(third.stdout + third.stderr)
+        assert third.returncode == 0, root / 'retry.log'
+        final = json.loads(state_path.read_text())
+        assert final['phase'] == 'verified' and final['target_version'] == state['target_version']
+        assert final['transaction_id'] != state['transaction_id']
+        assert Path(final['db_path']).read_text() == 'db-after-manual-rollback'
+        assert (root / 'grafana.db').read_text() == 'db-' + state['target_version']
+        all_calls = [json.loads(line) for line in (root / 'calls.jsonl').read_text().splitlines()]
+        all_installs = [c for c in all_calls if c['program'] == 'apt-get' and 'install' in c['args'] and '-s' not in c['args']]
+        assert len(all_installs) == 4  # update + automatic restore + one manual restore + retry
+        assert '--allow-downgrades' in all_installs[2]['args'] and '--allow-downgrades' not in all_installs[3]['args']
         assert not (root / 'lock').exists()
     if settings.get('if_available'):
         assert 'Notify patches through the existing common Slack channel mapping' not in proc.stdout

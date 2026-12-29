@@ -9,6 +9,7 @@
     monnie_package_update_state: {}
     monnie_package_update_outcome: pending
     monnie_package_update_keep_lock: false
+    monnie_package_update_grafana_log_checks: []
 
 - name: Run single product and always publish this invocation result
   block:
@@ -174,7 +175,10 @@
 
     - name: Preserve unsuccessful result after notification
       ansible.builtin.fail:
-        msg: "{{ monnie_package_update_outcome }}. {{ monnie_package_update_diagnostic }}"
+        msg: >-
+          {{ monnie_package_update_outcome }}. {{ monnie_package_update_diagnostic }}
+          {{ 'Grafana provisioning: ' ~ (monnie_package_update_grafana_log_checks | to_json)
+             if monnie_package_update_grafana_log_checks | selectattr('summary.count', 'gt', 0) | list | length > 0 else '' }}
       when: monnie_package_update_failed
   always:
     - name: Observe lock release for the invocation contract
@@ -198,3 +202,4 @@
           lock_released: "{{ not monnie_package_update_result_lock.stat.exists | default(true) }}"
           keep_lock: "{{ monnie_package_update_keep_lock }}"
           phase: "{{ monnie_package_update_state.phase | default('none') }}"
+          grafana_log_checks: "{{ monnie_package_update_grafana_log_checks }}"

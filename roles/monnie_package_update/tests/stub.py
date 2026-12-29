@@ -7,6 +7,8 @@ import shutil
 import subprocess
 import sys
 
+from grafana_logs import FEATURE_TOGGLES, PROVISION_ERROR, PROVISION_WARN
+
 root = Path(os.environ['MONNIE_FIXTURE_ROOT'])
 config = json.loads((root / 'config.json').read_text())
 state = json.loads((root / 'machine.json').read_text())
@@ -136,7 +138,12 @@ elif program == 'curl':
         finish(json.dumps({'status': 'success', 'data': {'activeTargets': targets}}))
     raise AssertionError(url)
 elif program == 'journalctl':
-    finish('level=error logger=provisioning.dashboard' if config.get('provision_failure') and state['version'] != config['current'] else '')
+    lines = [FEATURE_TOGGLES]
+    if config.get('provision_failure') and state['version'] != config['current']:
+        lines.append(PROVISION_ERROR)
+    if config.get('provision_old_failure') and state['version'] == config['current']:
+        lines.append(PROVISION_WARN)
+    finish('\n'.join(lines))
 elif program == 'logger':
     state['marker'] = args[-1]
     save()

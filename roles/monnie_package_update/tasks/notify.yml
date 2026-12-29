@@ -15,5 +15,8 @@
       系列外の版: {{ monnie_package_update_outside | default([]) | join(', ') or 'なし / 未取得' }}
       巻き込み検査: {{ '対象1件・削除なし' if monnie_package_update_simulation is defined and monnie_package_update_newer.rc | default(1) == 0 else '未実施 / 更新なし' }}
       {{ monnie_package_update_diagnostic }}
+      {% if monnie_package_update_grafana_log_checks | selectattr('summary.count', 'gt', 0) | list | length > 0 %}
+      Grafana provisioning: {{ monnie_package_update_grafana_log_checks | to_json }}
+      {% endif %}
       {{ 'lockを保持: ' ~ monnie_package_update_lock_dir ~ '。状態を確かめてから人が消す必要があります。' if monnie_package_update_keep_lock else '' }}
       {{ 'ダッシュボードを1枚開いて表示を確かめる。' if monnie_package_update_product == 'grafana' else '' }}

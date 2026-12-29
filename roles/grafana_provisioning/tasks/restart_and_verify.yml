@@ -128,10 +128,9 @@
     # 失敗をここで検出する(計画§1-4)。
     #
     # 手順6(ログ確認)は補助であり、この手順5(DB上の存在確認)が主である。
-    # ログ側のパターン('provisioning'と'error'を同一行に含む)は実際の
-    # 失敗時の文言をStep 0調査で観測していない未検証の判定条件のため、
-    # ログ側が空振り(false negative)してもこの手順5が主として捕まえる
-    # 構造にしている(2026-07-30、Coordinator承認)。
+    # ログにはprovisioningのerror、設定不備のwarn、levelの無い
+    # provisioner作成失敗が現れる。共有判定でこれらを検出し、正常な
+    # FeatureTogglesのinfoとやり直し中のwarnを除外する。
     - name: "Verify the 4 provisioned alert rules and grafana-server log (only meaningful if alerting was deployed this run)"
       when: grafana_provisioning_alerting_deployed_this_run
       block:
@@ -167,20 +166,23 @@
               --no-pager
           register: grafana_provisioning_post_restart_log
           changed_when: false
+          no_log: true
+
+        - name: Summarize the post-restart Grafana journal
+          ansible.builtin.include_role:
+            name: common_grafana_log_check
+            apply:
+              tags: [provider, alerting, destructive]
+          vars:
+            common_grafana_log_check_lines: "{{ grafana_provisioning_post_restart_log.stdout_lines }}"
+          no_log: true
 
         - name: "Assert no provisioning error appears in the post-restart grafana-server log"
           ansible.builtin.assert:
-            that:
-              - >-
-                (grafana_provisioning_post_restart_log.stdout_lines
-                 | select('search', '(?i)provisioning')
-                 | select('search', '(?i)error')
-                 | list | length) == 0
+            that: common_grafana_log_check_summary.count == 0
             fail_msg: >-
-              grafana-server のログ(restart時刻以降)に 'provisioning' と
-              'error' を同時に含む行が見つかった。requirement R4 Q3
-              (folder参照の失敗)が想定する失敗モードに該当する可能性がある
-              ため、上のDB確認結果とあわせて判断すること。
+              grafana-server provisioning errors after restart:
+              {{ common_grafana_log_check_summary | to_json }}
             quiet: true
 
     # 条件が偽の場合に黙ってskipすると、「4ルールを確認して問題なかった」のか

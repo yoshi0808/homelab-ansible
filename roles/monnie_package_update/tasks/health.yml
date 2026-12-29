@@ -65,14 +65,27 @@
   no_log: true
   when: monnie_package_update_product == 'grafana'
 
+- name: Summarize the post-restart Grafana journal
+  ansible.builtin.include_role:
+    name: common_grafana_log_check
+  vars:
+    common_grafana_log_check_lines: "{{ monnie_package_update_grafana_journal.stdout_lines }}"
+  no_log: true
+  when: monnie_package_update_product == 'grafana'
+
+- name: Retain each Grafana verification summary across automatic rollback
+  ansible.builtin.set_fact:
+    monnie_package_update_grafana_log_checks: >-
+      {{ monnie_package_update_grafana_log_checks +
+         [{'verification': 'rollback' if monnie_package_update_state.phase == 'rollback_started' else 'update',
+           'summary': common_grafana_log_check_summary}] }}
+  when: monnie_package_update_product == 'grafana'
+
 - name: Require no provisioning errors in the post-restart journal
   ansible.builtin.assert:
-    that: >-
-      monnie_package_update_grafana_journal.stdout_lines | select('search', '(?i)provision') |
-      select('search', '(?i)(error|fatal)') | list | length == 0
-    fail_msg: Grafana provisioning errors observed after restart; journal contents suppressed.
+    that: common_grafana_log_check_summary.count == 0
+    fail_msg: "Grafana provisioning errors after restart: {{ monnie_package_update_grafana_log_checks | to_json }}"
     quiet: true
-  no_log: true
   when: monnie_package_update_product == 'grafana'
 
 - name: Check Loki buildinfo version while leaving the known ready endpoint unused
