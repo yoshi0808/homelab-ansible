@@ -1,0 +1,25 @@
+---
+- name: Append completed or interrupted or skipped result
+  ansible.builtin.set_fact:
+    monnie_package_update_weekly_results: "{{ monnie_package_update_weekly_results + [monnie_package_update_weekly_summary_row] }}"
+  vars:
+    monnie_package_update_weekly_completed: >-
+      {{ hostvars['monnie'].monnie_package_update_weekly_results | default([]) |
+         selectattr('product', 'equalto', monnie_package_update_weekly_summary_product) | list }}
+    monnie_package_update_weekly_interrupted: >-
+      {{ hostvars['monnie'].monnie_package_update_weekly_pending | default(false) and
+         hostvars['monnie'].monnie_package_update_weekly_pending_product | default('') == monnie_package_update_weekly_summary_product }}
+    monnie_package_update_weekly_summary_row: >-
+      {{ monnie_package_update_weekly_completed[0] if monnie_package_update_weekly_completed | length else
+         {'product': monnie_package_update_weekly_summary_product,
+          'outcome': 'stopped' if monnie_package_update_weekly_interrupted else 'skipped',
+          'reason': ('接続切れなどで処理が途中で止まりました。状態の調査が必要です。' ~
+                    ((' Grafana provisioning: ' ~ (hostvars['monnie'].monnie_package_update_grafana_log_checks | to_json))
+                     if monnie_package_update_weekly_summary_product == 'grafana' and
+                        hostvars['monnie'].monnie_package_update_grafana_log_checks | default([]) |
+                        selectattr('summary.count', 'gt', 0) | list | length > 0 else '')) if monnie_package_update_weekly_interrupted else
+                    monnie_package_update_weekly_precondition_reason if monnie_package_update_weekly_results | length == 0 and
+                    monnie_package_update_weekly_precondition_reason | length > 0 else '先行製品または前提確認の結果により見送りました。',
+          'lock_acquired': hostvars['monnie'].monnie_package_update_weekly_owned | default(false) if monnie_package_update_weekly_interrupted else false,
+          'lock_possible': monnie_package_update_weekly_interrupted,
+          'lock_released': not monnie_package_update_weekly_interrupted, 'phase': 'unknown'} }}

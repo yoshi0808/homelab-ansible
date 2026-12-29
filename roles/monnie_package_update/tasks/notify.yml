@@ -1,4 +1,10 @@
 ---
+- name: Bound newer outside-series versions for notification only
+  ansible.builtin.set_fact:
+    monnie_package_update_outside_summary: >-
+      {{ monnie_package_update_outside | default(none) |
+         monnie_package_update_newer_summary(monnie_package_update_current | default(none)) }}
+
 - name: Notify patches through the existing common Slack channel mapping
   ansible.builtin.include_tasks: "{{ role_path }}/../common_slack/tasks/notify.yml"
   vars:
@@ -7,12 +13,15 @@
     slack_title: "[monnie_package_update] {{ monnie_package_update_product }} {{ monnie_package_update_outcome }}"
     slack_message: |
       製品: {{ monnie_package_update_product }} / 操作: {{ monnie_package_update_operation }}{{ ' (--check: 未適用)' if ansible_check_mode else '' }}
-      版（更新前）: {{ monnie_package_update_current | default(monnie_package_update_state.previous_version | default('未取得')) }}
+      版（更新前）: {{ monnie_package_update_current | default(monnie_package_update_state.previous_version | default('未取得'), true) }}
       版（適用先）: {{ monnie_package_update_target | default(monnie_package_update_state.previous_version | default('未取得')) }}
       結果: {{ monnie_package_update_outcome }} / 状態: {{ monnie_package_update_state.phase | default('未作成') }}
       動作確認: {{ '版一致・unit active・製品別確認に合格' if monnie_package_update_state.phase | default('') in ['verified', 'rolled_back'] else '未完了または未実施' }}
       {{ '復帰版: ' ~ monnie_package_update_state.previous_version if monnie_package_update_state.phase | default('') == 'rolled_back' else '' }}
-      系列外の版: {{ monnie_package_update_outside | default([]) | join(', ') or 'なし / 未取得' }}
+      系列外の版（現在より新しいもの）: {{ monnie_package_update_outside_summary.versions | join(', ') or
+        ('未取得（系列外の一覧が不明）' if not monnie_package_update_outside_summary.collected else
+         'なし' if monnie_package_update_outside_summary.current_known else '未取得（現在の版が不明）') }}{{
+        ' / 残り' ~ monnie_package_update_outside_summary.remaining ~ '件' if monnie_package_update_outside_summary.remaining > 0 else '' }}
       巻き込み検査: {{ '対象1件・削除なし' if monnie_package_update_simulation is defined and monnie_package_update_newer.rc | default(1) == 0 else '未実施 / 更新なし' }}
       {{ monnie_package_update_diagnostic }}
       {% if monnie_package_update_grafana_log_checks | selectattr('summary.count', 'gt', 0) | list | length > 0 %}

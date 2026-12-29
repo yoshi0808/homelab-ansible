@@ -17,18 +17,21 @@
 
 - name: Process or skip and always append one product result
   block:
+    - name: Retain uncertain attempt before acquiring the lock
+      ansible.builtin.set_fact:
+        monnie_package_update_weekly_pending: true
+        monnie_package_update_weekly_pending_product: "{{ monnie_package_update_weekly_product }}"
+      when: not monnie_package_update_weekly_stop and not ansible_check_mode
     - name: Attempt product only when preceding results permit continuation
       when: not monnie_package_update_weekly_stop and not ansible_check_mode
       block:
         - name: Acquire shared mutation lock on the target
           ansible.builtin.command:
             argv: ["{{ monnie_package_update_mkdir }}", -m, '0700', "{{ monnie_package_update_lock_dir }}"]
-          delegate_to: monnie
           become: true
           register: monnie_package_update_weekly_lock
           changed_when: monnie_package_update_weekly_lock.rc | default(-1) == 0
           failed_when: false
-          ignore_unreachable: true
 
         - name: Require reachable target and exclusive ownership
           ansible.builtin.assert:
@@ -54,9 +57,7 @@
               ansible.builtin.include_role:
                 name: monnie_package_update
                 apply:
-                  delegate_to: monnie
                   become: true
-                  ignore_unreachable: true
               vars:
                 monnie_package_update_product: "{{ monnie_package_update_weekly_product }}"
                 monnie_package_update_operation: update
@@ -94,9 +95,7 @@
               ansible.builtin.include_role:
                 name: prometheus_update_check
                 apply:
-                  delegate_to: monnie
                   become: true
-                  ignore_unreachable: true
               vars:
                 prometheus_update_check_operation: update
             - name: Map explicit Prometheus status
@@ -112,10 +111,8 @@
             - name: Observe Prometheus dedicated lock after role completion
               ansible.builtin.stat:
                 path: "{{ monnie_package_update_weekly_update_prometheus_lock }}"
-              delegate_to: monnie
               become: true
               register: monnie_package_update_weekly_prom_lock
-              ignore_unreachable: true
             - name: Require dedicated lock release for successful or recovered Prometheus
               ansible.builtin.set_fact:
                 monnie_package_update_weekly_outcome: >-
@@ -138,16 +135,12 @@
           ansible.builtin.file:
             path: "{{ monnie_package_update_lock_dir }}"
             state: absent
-          delegate_to: monnie
           become: true
-          ignore_unreachable: true
         - name: Confirm lock absence before finalizing the result
           ansible.builtin.stat:
             path: "{{ monnie_package_update_lock_dir }}"
-          delegate_to: monnie
           become: true
           register: monnie_package_update_weekly_lock_after
-          ignore_unreachable: true
         - name: Record confirmed release
           ansible.builtin.set_fact:
             monnie_package_update_weekly_released: "{{ not monnie_package_update_weekly_lock_after.stat.exists | default(true) }}"
@@ -178,9 +171,13 @@
                 if monnie_package_update_run_result.grafana_log_checks | default([]) |
                    selectattr('summary.count', 'gt', 0) | list | length > 0 else ''),
              'outcome': monnie_package_update_weekly_outcome, 'lock_acquired': monnie_package_update_weekly_owned,
-             'lock_released': monnie_package_update_weekly_released,
+             'lock_released': monnie_package_update_weekly_released, 'lock_possible': monnie_package_update_weekly_owned,
              'phase': monnie_package_update_run_result.phase | default('none')}] }}
         monnie_package_update_weekly_stop: >-
           {{ monnie_package_update_weekly_stop or monnie_package_update_weekly_outcome not in
              (['applied', 'no_update', 'rolled_back_verified'] +
               (['failed_before_apply'] if monnie_package_update_weekly_update_continue_before_apply else [])) }}
+
+- name: Mark this product result complete
+  ansible.builtin.set_fact:
+    monnie_package_update_weekly_pending: false

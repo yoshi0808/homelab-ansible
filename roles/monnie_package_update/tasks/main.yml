@@ -2,6 +2,8 @@
 - name: Initialize current invocation identity independently of saved transactions
   ansible.builtin.set_fact:
     monnie_package_update_invocation: "{{ monnie_package_update_run_id | default(lookup('pipe', 'cat /proc/sys/kernel/random/uuid')) }}"
+    monnie_package_update_outside: null
+    monnie_package_update_current: null
     monnie_package_update_apply_entered: false
     monnie_package_update_current_rollback_verified: false
     monnie_package_update_current_aborted: false

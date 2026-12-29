@@ -3,6 +3,7 @@
   ansible.builtin.command:
     argv: ["{{ monnie_package_update_weekly_update_query }}", "{{ item }}", '200']
   loop: [running, recent-failed]
+  delegate_to: localhost
   become: true
   check_mode: false
   changed_when: false

@@ -10,10 +10,14 @@ import sys
 import tempfile
 import yaml
 
+from weekly_fixture import assert_routing, environment, rows
+
 REPO = Path(__file__).resolve().parents[3]
 CASES = ['none', 'applied', 'recovered', 'restore_failed', 'timeout', 'old_state', 'prom_collection',
          'prom_recovered', 'prom_lock_left', 'prom_upgraded', 'prom_track', 'prom_mismatch', 'prom_unknown', 'lock_busy', 'proxmox', 'failed24h', 'monthly', 'query_failure', 'full200', 'malformed',
-         'before_stop', 'before_continue', 'monthly_after_lock', 'release_failure', 'unreachable', 'acquisition_unreachable', 'monthly_release_failure', 'check', 'grafana_recovered', 'grafana_zero']
+         'before_stop', 'before_continue', 'monthly_after_lock', 'release_failure', 'unreachable', 'acquisition_unreachable', 'monthly_release_failure', 'check', 'grafana_recovered', 'grafana_zero',
+         'wrong_target', 'hostname_failure', 'role_wrong_target', 'role_hostname_failure', 'role_unreachable',
+         'check_wrong_target', 'check_unreachable', 'service_failure', 'controller_wrong']
 
 
 def run(case, work):
@@ -23,11 +27,12 @@ def run(case, work):
     role = root / 'roles/monnie_package_update'
     shutil.copytree(REPO / 'roles/monnie_package_update', role, ignore=shutil.ignore_patterns('tests', '__pycache__'))
     shutil.copyfile(REPO / 'playbooks/monitoring_weekly_update.yml', root / 'playbooks/monitoring_weekly_update.yml')
-    if case == 'acquisition_unreachable':
-        task_file = role / 'tasks/weekly_product.yml'
-        task_file.write_text(task_file.read_text().replace('delegate_to: monnie', 'delegate_to: unreachable-fixture', 1))
     # Stubs replace only the external product engine; the orchestrator task graph is unchanged.
     (role / 'tasks/main.yml').write_text('''---
+- name: Execute apt role fixture through the applied transport
+  ansible.builtin.command:
+    argv: ["{{ monnie_package_update_systemctl }}", is-active, fixture-apt]
+  changed_when: false
 - name: Assert weekly apt individual notifications are disabled
   ansible.builtin.assert:
     that: not monnie_package_update_notify
@@ -53,6 +58,10 @@ def run(case, work):
     prom = root / 'roles/prometheus_update_check/tasks'
     prom.mkdir(parents=True)
     (prom / 'main.yml').write_text('''---
+- name: Execute Prometheus role fixture through the applied transport
+  ansible.builtin.command:
+    argv: ["{{ monnie_package_update_systemctl }}", is-active, fixture-prometheus]
+  changed_when: false
 - name: Produce fixture Prometheus status
   ansible.builtin.set_fact:
     prometheus_update_check_status: "{{ {'prom_collection': 'collection_failed', 'prom_recovered': 'upgrade_failed', 'prom_lock_left': 'upgrade_failed', 'prom_upgraded': 'upgraded', 'prom_track': 'track_not_found', 'prom_mismatch': 'track_installed_mismatch', 'prom_unknown': 'unexpected'}.get(fixture_case, 'up_to_date') }}"
@@ -94,10 +103,20 @@ from datetime import datetime, timezone
 root = Path(os.environ['WEEKLY_FIXTURE'])
 case = root.name
 args = sys.argv[1:]
+side = os.environ.get('MONNIE_FIXTURE_SIDE', 'controller')
+with (root / 'commands.jsonl').open('a') as stream:
+ stream.write(json.dumps({'side': side, 'args': args}) + '\\n')
 if args == ['-s']:
- print('quory')
+ if side == 'controller': print('wrong-fixture' if case == 'controller_wrong' else 'quory')
+ else:
+  counter = root / 'hostname-count'
+  n = int(counter.read_text()) + 1 if counter.exists() else 1
+  counter.write_text(str(n))
+  if case in ['hostname_failure', 'role_hostname_failure']: sys.exit(1)
+  print('other-fixture' if case in ['wrong_target', 'check_wrong_target'] or case == 'role_wrong_target' else 'monnie')
 elif args[0] == 'is-active':
- print('active')
+ print('inactive' if case == 'service_failure' else 'active')
+ if case == 'service_failure': sys.exit(3)
 else:
  counter = root / 'query-count'
  n = int(counter.read_text()) + 1 if counter.exists() else 1
@@ -125,29 +144,43 @@ else:
     if case == 'before_stop':
         variables['monnie_package_update_weekly_update_continue_before_apply'] = False
     (root / 'vars.json').write_text(json.dumps(variables))
-    inventory = {'all': {'hosts': {'localhost': {'ansible_connection': 'local'}, 'monnie': {'ansible_connection': 'local'}}}}
+    inventory = {'all': {'hosts': {'localhost': {'ansible_connection': 'local'}, 'monnie': {}}}}
     if case == 'acquisition_unreachable':
-        inventory['all']['hosts']['unreachable-fixture'] = {'ansible_connection': 'ssh', 'ansible_host': 'localhost', 'ansible_port': 1}
-    if case == 'unreachable':
-        inventory['all']['hosts']['monnie'] = {'ansible_connection': 'ssh', 'ansible_host': 'localhost', 'ansible_port': 1}
+        inventory['all']['hosts']['unreachable-fixture'] = {}
     (root / 'inventory.yml').write_text(yaml.safe_dump(inventory))
-    env = {**os.environ, 'WEEKLY_FIXTURE': str(root), 'ANSIBLE_FILTER_PLUGINS': str(role / 'filter_plugins'),
+    env = {**environment(root), 'ANSIBLE_FILTER_PLUGINS': str(role / 'filter_plugins'),
            'ANSIBLE_ROLES_PATH': str(root / 'roles'), 'ANSIBLE_PIPELINING': 'true'}
     args = ['ansible-playbook', '-i', str(root / 'inventory.yml'), str(root / 'playbooks/monitoring_weekly_update.yml'),
             '-e', '@' + str(root / 'vars.json')]
-    if case == 'check': args.append('--check')
+    if case.startswith('check'): args.append('--check')
     try:
         result = subprocess.run(args, env=env, text=True, capture_output=True, timeout=150)
     finally:
         (root / 'locks').chmod(0o755)
     (root / 'ansible.log').write_text(result.stdout + result.stderr)
-    if case == 'check':
-        assert result.returncode == 0 and not (root / 'summary.json').exists(), root
-        assert not (root / 'locks/shared').exists()
+    trace = assert_routing(root)
+    for call in rows(root, 'commands.jsonl'):
+        expected = 'monnie' if call['args'][0] == 'is-active' else 'controller' if call['args'][0] != '-s' else call['side']
+        assert call['side'] == expected, call
+    preflight_failure = case in ['wrong_target', 'hostname_failure', 'role_wrong_target', 'role_hostname_failure', 'role_unreachable', 'unreachable']
+    if preflight_failure:
+        assert not (root / 'locks/shared').exists() and not (root / 'prom-lock').exists(), root
+        assert not any(row['task'].startswith(('Produce fixture', 'Acquire shared')) for row in trace), root
+        assert sum(row['task'] == 'Save fixture summary without contacting Slack' for row in trace) == 1, root
+        assert trace[-1]['status'] == 'failed' and trace[-1]['task'].startswith('Fail after summary'), root
+        assert ('接続が切れ' if case in ['unreachable', 'role_unreachable'] else '委譲先のホスト名をmonnieと確認できない') in (root / 'summary.txt').read_text(), root
+    if case.startswith('check'):
+        assert result.returncode == (0 if case == 'check' else 4 if case == 'check_unreachable' else 2) and not (root / 'summary.json').exists(), root
+        assert not (root / 'locks/shared').exists() and not (root / 'prom-lock').exists(), root
+        if case != 'check':
+            assert not any(row['task'].startswith(('Produce fixture', 'Acquire shared')) for row in trace), root
+            assert sum(row['task'] == 'Show fixture check summary' for row in trace) == 1, root
+            assert trace[-1]['status'] == 'failed' and trace[-1]['task'].startswith('Fail after summary'), root
+            assert ('接続が切れ' if case == 'check_unreachable' else '委譲先のホスト名をmonnieと確認できない') in result.stdout, root
         return
     results = json.loads((root / 'summary.json').read_text())
     assert len(results) == 5, root
-    assert result.returncode == (0 if case in ['none', 'applied', 'prom_upgraded', 'grafana_zero'] else 2), root
+    assert result.returncode == (0 if case in ['none', 'applied', 'prom_upgraded', 'grafana_zero'] else 4 if case in ['unreachable', 'role_unreachable', 'acquisition_unreachable'] else 2), root
     if case == 'none': assert all(r['outcome'] == 'no_update' for r in results), root
     if case == 'applied': assert results[0]['outcome'] == 'applied', root
     if case in ['before_stop', 'before_continue']:
@@ -164,7 +197,7 @@ else:
         assert results[0]['outcome'] == 'stopped' and all(r['outcome'] == 'skipped' for r in results[1:]), root
     if case in ['prom_collection', 'prom_lock_left', 'prom_track', 'prom_mismatch', 'prom_unknown']: assert results[-1]['outcome'] == 'stopped', root
     if case == 'prom_recovered': assert results[-1]['outcome'] == 'rolled_back_verified', root
-    if case in ['proxmox', 'monthly', 'failed24h', 'query_failure', 'full200', 'malformed', 'unreachable']:
+    if case in ['proxmox', 'monthly', 'failed24h', 'query_failure', 'full200', 'malformed', 'service_failure', 'controller_wrong'] or preflight_failure:
         assert all(r['outcome'] == 'skipped' for r in results), root
     if case == 'prom_upgraded': assert results[-1]['outcome'] == 'applied', root
     if case == 'prom_lock_left': assert (root / 'prom-lock').exists() and (root / 'locks/shared').exists(), root
@@ -177,9 +210,20 @@ else:
     if case == 'grafana_recovered':
         assert 'provisioning.dashboard' in text and 'error' in text and 'rollback' in text, root
     assert '系列外' not in text and 'outside_series' not in text and '99.99.0' not in text
-    expected_notice = case in ['restore_failed', 'timeout', 'release_failure', 'monthly_release_failure', 'prom_lock_left']
+    if case in ['service_failure', 'controller_wrong', 'query_failure']:
+        assert ('サービス' if case == 'service_failure' else '制御側') in text, root
+        assert 'ホスト名をmonnie' not in text, root
+        assert not (root / 'locks/shared').exists(), root
+    if case == 'controller_wrong':
+        assert not rows(root, 'transport.jsonl'), root
+        assert all(call['side'] == 'controller' for call in rows(root, 'commands.jsonl')), root
+    expected_notice = case in ['restore_failed', 'timeout', 'release_failure', 'monthly_release_failure', 'prom_lock_left', 'acquisition_unreachable']
     assert ('共有lock:' in text) == expected_notice, root
-    if case in ['lock_busy', 'acquisition_unreachable']:
+    assert ('Prometheus専用lock:' in text) == (case == 'prom_lock_left'), root
+    if case == 'acquisition_unreachable':
+        assert results[0]['outcome'] == 'stopped' and not results[0]['lock_released'], root
+        assert '残っている可能性' in text, root
+    if case == 'lock_busy':
         assert not results[0]['lock_acquired'] and results[0]['lock_released'], root
         assert all(row['outcome'] == 'skipped' for row in results), root
     if case in ['release_failure', 'monthly_release_failure']:
