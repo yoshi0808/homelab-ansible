@@ -15,7 +15,7 @@ from weekly_fixture import TESTS, assert_routing, environment, rows
 
 REPO = TESTS.parents[2]
 CUTS = ['cut_' + stage + '_' + mode for stage in ['install', 'restart', 'prom', 'acquire', 'release', 'hostname'] for mode in ['once', 'forever']]
-CASES = CUTS + ['no_update', 'apply', 'prom_prepare_failure', 'play_local', 'play_local_unguarded']
+CASES = CUTS + ['no_update', 'apply', 'prom_prepare_failure', 'prom_version_inconsistent', 'play_local', 'play_local_unguarded']
 VERSIONS = {'unpoller': ('5.12.0', '5.14.0'), 'alloy': ('1.22.0-1', '1.23.0-1'),
             'loki': ('3.7.9', '3.8.0'), 'grafana': ('13.3.2', '13.3.10')}
 
@@ -142,12 +142,12 @@ def run(case, work):
     trace = assert_routing(root)
     assert [call['side'] for call in calls if call['program'] == 'sensor' and call['args'] == ['-s']] == [
         'controller', 'monnie'], root
-    assert result.returncode == (2 if case == 'prom_prepare_failure' else 0), root
+    assert result.returncode == (2 if case in ['prom_prepare_failure', 'prom_version_inconsistent'] else 0), root
     results = summaries[0]['results']
     assert len(results) == 5, root
     for row in results[:4]:
         assert row['outcome'] == ('applied' if case == 'apply' else 'no_update'), (root, row)
-    assert results[-1]['outcome'] == ('stopped' if case == 'prom_prepare_failure' else 'no_update'), root
+    assert results[-1]['outcome'] == ('stopped' if case in ['prom_prepare_failure', 'prom_version_inconsistent'] else 'no_update'), root
     for call in calls:
         controller = call['program'] == 'sensor' and call['args'][0] in ['running', 'recent-failed', 'notify']
         if call['program'] == 'sensor' and call['args'] == ['-s']:
@@ -171,6 +171,10 @@ def run(case, work):
         assert any('- host: monnie' in notice['message'] for notice in notices if notice['title'].startswith('[prometheus_update_check]')), root
         for task in ['Acquire exclusive Prometheus transaction lock', 'Release exclusive Prometheus transaction lock']:
             assert any(row['task'] == task and row['connection'] == 'marked_remote' for row in trace), root
+    if case == 'prom_version_inconsistent':
+        assert '調査が必要' in summaries[0]['message'], root
+        assert any('version_inconsistent' in notice['title'] and '3.13.0' in notice['message'] for notice in notices), root
+        assert not any(row['task'] == 'Acquire exclusive Prometheus transaction lock' for row in trace), root
 
 
 if __name__ == '__main__':

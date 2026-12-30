@@ -19,6 +19,8 @@ if program == 'sensor':
         pass
     elif args[0] == 'prom-version':
         print('prometheus, version 3.13.1 (fixture)')
+    elif args[0] == 'promtool-version':
+        print('promtool, version 3.13.1 (fixture)')
     elif args[0] == 'prom-boundary-fail':
         print('fixture stops before fixed privileged install paths', file=sys.stderr)
         sys.exit(1)

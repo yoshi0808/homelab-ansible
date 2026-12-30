@@ -4,11 +4,11 @@
   vars:
     slack_channel: >-
       {{ 'alerts' if prometheus_update_check_status in
-         ['collection_failed', 'track_not_found', 'track_installed_mismatch',
+         ['version_inconsistent', 'collection_failed', 'track_not_found', 'track_installed_mismatch',
           'upgrade_failed', 'rollback_failed', 'lock_release_failed'] else 'patches' }}
     slack_status: >-
       {{ 'error' if prometheus_update_check_status in
-         ['collection_failed', 'track_not_found', 'track_installed_mismatch',
+         ['version_inconsistent', 'collection_failed', 'track_not_found', 'track_installed_mismatch',
           'upgrade_failed', 'rollback_failed', 'lock_release_failed'] else 'info' }}
     slack_title: "[prometheus_update_check] {{ prometheus_update_check_status }}"
     prometheus_update_check_binary_diagnostic: >-
@@ -26,7 +26,9 @@
       - host: {{ inventory_hostname }}
       - operation: {{ prometheus_update_check_effective_operation | default(prometheus_update_check_operation) }}
       - status: {{ prometheus_update_check_status }}
-      {% if prometheus_update_check_status == 'update_available' %}
+      {% if prometheus_update_check_status == 'version_inconsistent' %}
+      {{ prometheus_update_check_error }}
+      {% elif prometheus_update_check_status == 'update_available' %}
       - update available (not applied{{ ' under --check' if ansible_check_mode else '' }}): {{ prometheus_update_check_current_version }} → {{ prometheus_update_check_effective_target_version }}
       - release: {{ prometheus_update_check_release_page_base }}/v{{ prometheus_update_check_effective_target_version }}
       - track: {{ prometheus_update_check_track if prometheus_update_check_track | length > 0 else 'unrestricted' }}

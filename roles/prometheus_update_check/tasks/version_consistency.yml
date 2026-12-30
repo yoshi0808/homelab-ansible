@@ -1,0 +1,150 @@
+---
+- name: Require a bounded Prometheus process observation window
+  ansible.builtin.assert:
+    that:
+      - prometheus_update_check_buildinfo_timeout | int >= 1
+      - prometheus_update_check_buildinfo_timeout | int <= 10
+      - prometheus_update_check_buildinfo_task_timeout | int >= prometheus_update_check_buildinfo_timeout | int
+      - prometheus_update_check_buildinfo_task_timeout | int <= 120
+      - prometheus_update_check_buildinfo_retries | int >= 1
+      - prometheus_update_check_buildinfo_retries | int <= 12
+      - prometheus_update_check_buildinfo_delay | int >= 0
+      - prometheus_update_check_buildinfo_delay | int <= 120
+      - >-
+        (prometheus_update_check_buildinfo_retries | int + 1) * (prometheus_update_check_buildinfo_task_timeout | int)
+        + (prometheus_update_check_buildinfo_retries | int) * (prometheus_update_check_buildinfo_delay | int) <= 225
+    quiet: true
+
+- name: Collect installed promtool version
+  ansible.builtin.command:
+    argv:
+      - "{{ prometheus_update_check_install_dir }}/promtool"
+      - --version
+  register: prometheus_update_check_promtool_raw
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Collect version from the running Prometheus process
+  ansible.builtin.uri:
+    url: "{{ prometheus_update_check_health_url | regex_replace('/-/healthy$', '/api/v1/status/buildinfo') }}"
+    method: GET
+    return_content: true
+    use_proxy: false
+    follow_redirects: none
+    timeout: "{{ prometheus_update_check_buildinfo_timeout }}"
+  timeout: "{{ prometheus_update_check_buildinfo_task_timeout }}"
+  register: prometheus_update_check_buildinfo_raw
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  retries: "{{ prometheus_update_check_buildinfo_retries }}"
+  delay: "{{ prometheus_update_check_buildinfo_delay }}"
+  until: (prometheus_update_check_buildinfo_raw.status | default(-1) | int) == 200
+  ignore_errors: true
+
+- name: Parse installed promtool and running Prometheus versions
+  ansible.builtin.set_fact:
+    prometheus_update_check_promtool_version: >-
+      {{ (((prometheus_update_check_promtool_raw.stdout | default('') | regex_findall(_promtool_pattern)) +
+           (prometheus_update_check_promtool_raw.stderr | default('') | regex_findall(_promtool_pattern))) |
+          first | default('')) if (prometheus_update_check_promtool_raw.rc | default(1) | int) == 0 else '' }}
+    prometheus_update_check_running_version: >-
+      {{ _buildinfo.data.version
+         if ((prometheus_update_check_buildinfo_raw.status | default(-1) | int) == 200
+             and _buildinfo is mapping and _buildinfo.status | default('') == 'success'
+             and _buildinfo.data | default(none) is mapping
+             and _buildinfo.data.version | default(none) is string
+             and _buildinfo.data.version is match('^[0-9]+[.][0-9]+[.][0-9]+$'))
+         else '' }}
+  vars:
+    _buildinfo: "{{ prometheus_update_check_buildinfo_raw.json | default({}) }}"
+    _promtool_pattern: '(?m)^promtool, version ([0-9]+[.][0-9]+[.][0-9]+)(?:[ ]|$)'
+
+- name: Judge Prometheus version consistency
+  ansible.builtin.set_fact:
+    prometheus_update_check_versions_consistent: >-
+      {{ (prometheus_update_check_current_raw.rc | default(1) | int) == 0
+         and prometheus_update_check_current_version | length > 0
+         and prometheus_update_check_current_version == prometheus_update_check_promtool_version
+         and prometheus_update_check_current_version == prometheus_update_check_running_version }}
+
+- name: Stop after notifying about inconsistent or unreadable Prometheus versions
+  when: not prometheus_update_check_versions_consistent | bool
+  block:
+    - name: Observe the Prometheus transaction lock before recovery advice
+      ansible.builtin.stat:
+        path: "{{ prometheus_update_check_lock_dir }}"
+        follow: false
+      register: prometheus_update_check_consistency_lock
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Record Prometheus version inconsistency
+      ansible.builtin.set_fact:
+        prometheus_update_check_status: version_inconsistent
+        prometheus_update_check_error: |
+          - Prometheus file: {{ prometheus_update_check_current_version
+            if (prometheus_update_check_current_raw.rc | default(1) | int) == 0
+            and prometheus_update_check_current_version | length > 0 else 'unreadable' }}
+          - promtool file: {{ prometheus_update_check_promtool_version | default('unreadable', true) }}
+          - running Prometheus (buildinfo API): {{ prometheus_update_check_running_version | default('unreadable', true) }}
+          - 最新版: 未取得（GitHub照会前に停止）
+          {% if (prometheus_update_check_current_raw.rc | default(1) | int) != 0
+                or prometheus_update_check_current_version | length == 0
+                or prometheus_update_check_promtool_version | length == 0
+                or prometheus_update_check_running_version | length == 0 %}
+          - 読取不能: すべての版を確認・比較できないため停止しました。
+          {% else %}
+          - 版の不一致: 読み取った3つの版が一致しないため停止しました。入れ替え途中の可能性があります。
+          {% endif %}
+          - 本体診断: rc={{ prometheus_update_check_current_raw.rc | default('unknown') }};
+            stdout={{ (prometheus_update_check_current_raw.stdout | default('') | string)[:200] | to_json(ensure_ascii=false) }};
+            stderr={{ (prometheus_update_check_current_raw.stderr | default('') | string)[:200] | to_json(ensure_ascii=false) }};
+            msg={{ (prometheus_update_check_current_raw.msg | default('') | string)[:200] | to_json(ensure_ascii=false) }}
+          - promtool診断: rc={{ prometheus_update_check_promtool_raw.rc | default('unknown') }};
+            stdout={{ (prometheus_update_check_promtool_raw.stdout | default('') | string)[:200] | to_json(ensure_ascii=false) }};
+            stderr={{ (prometheus_update_check_promtool_raw.stderr | default('') | string)[:200] | to_json(ensure_ascii=false) }};
+            msg={{ (prometheus_update_check_promtool_raw.msg | default('') | string)[:200] | to_json(ensure_ascii=false) }}
+          - API診断: HTTP={{ prometheus_update_check_buildinfo_raw.status | default('unknown') }};
+            msg={{ (prometheus_update_check_buildinfo_raw.msg | default('') | string)[:200] | to_json(ensure_ascii=false) }};
+            content={{ (prometheus_update_check_buildinfo_raw.content | default('') | string)[:200] | to_json(ensure_ascii=false) }}
+          {% if prometheus_update_check_buildinfo_raw.timedout is defined %}
+          - 接続・モジュール転送・become・Python起動・HTTP応答を含む確認処理が保険の時間上限に達しました。
+            HTTPの状態は取得できておらず、版の不一致とは断定できません。この保険が切れた場合、再試行は続きません。
+            起動中または接続側の遅延の可能性もあるため、接続状態を調査し、時間を置いて
+            prometheus_update_check_operation=inspect を指定して実行してください。
+          {% endif %}
+          {% if (prometheus_update_check_buildinfo_raw.status | default(-1) | int) == 503 %}
+          - 起動中・データ読み込み中の可能性があります。時間を置いて prometheus_update_check_operation=inspect を指定して実行してください。
+          {% endif %}
+          {% if (prometheus_update_check_current_raw.rc | default(1) | int) != 0
+                or prometheus_update_check_current_version | length == 0 %}
+          - 本体の版が読めない状態では、このroleのrollbackは実行できません。本体の読取不能を先に調査してください。
+          {% endif %}
+          {% if prometheus_update_check_consistency_lock.stat.exists | default(false) %}
+          - lockが残っています: {{ prometheus_update_check_lock_dir }}。lockがある間はupdateもrollbackも拒否されます。
+          {% elif prometheus_update_check_consistency_lock.stat.exists is not defined %}
+          - lockの有無を確認できません: {{ prometheus_update_check_lock_dir }}。lockの状態も調査してください。
+          {% else %}
+          - lockは観測時点では存在しません: {{ prometheus_update_check_lock_dir }}。
+          {% endif %}
+          {% if (prometheus_update_check_current_raw.rc | default(1) | int) == 0
+                and prometheus_update_check_current_version | length > 0
+                and prometheus_update_check_promtool_version | length > 0
+                and prometheus_update_check_running_version | length > 0
+                and prometheus_update_check_consistency_lock.stat.exists is defined
+                and not prometheus_update_check_consistency_lock.stat.exists %}
+          - 本体の版が読め、lockも無いため、調査のうえでrollbackを復旧手段として検討できます。
+            実行前に処理が動いていないことと、有効なバックアップがあることを確認してください。
+          {% endif %}
+          - 残ったlockは実行中には消さず、処理が終了したことと状態を確認してから人が削除してください。
+          - そのまま更新し直してはいけません。調査が必要です。復旧方法は稼働状態とバックアップを調べて判断してください。
+
+    - name: Notify about Prometheus version inconsistency
+      ansible.builtin.include_tasks: notify.yml
+
+    - name: Fail after notifying about Prometheus version inconsistency
+      ansible.builtin.fail:
+        msg: "prometheus_update_check {{ prometheus_update_check_status }}: {{ prometheus_update_check_error }}"

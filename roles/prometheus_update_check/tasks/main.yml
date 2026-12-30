@@ -168,6 +168,10 @@
           regex_findall('(?m)^prometheus, version ([0-9]+[.][0-9]+[.][0-9]+)(?:[ ]|$)') |
           first | default('')) }}
 
+- name: Verify installed and running Prometheus versions before release lookup
+  ansible.builtin.include_tasks: version_consistency.yml
+  when: prometheus_update_check_effective_operation != 'rollback'
+
 # ---------------------------------------------------------------------------
 # Phase 2: collect the latest stable GitHub release
 # ---------------------------------------------------------------------------

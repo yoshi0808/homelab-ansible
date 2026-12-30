@@ -24,6 +24,11 @@ prometheus_update_check_backup_keep: 3
 prometheus_update_check_service: prometheus
 prometheus_update_check_install_dir: /opt/prometheus
 prometheus_update_check_health_url: http://localhost:9090/-/healthy
+# Bound the wait for a process that is still starting after a restart.
+prometheus_update_check_buildinfo_timeout: 3
+prometheus_update_check_buildinfo_task_timeout: 15
+prometheus_update_check_buildinfo_retries: 6
+prometheus_update_check_buildinfo_delay: 20
 prometheus_update_check_lock_dir: /run/lock/prometheus_update_check.lock
 prometheus_update_check_rollback_to: "{{ rollback_to | default('') }}"
 
