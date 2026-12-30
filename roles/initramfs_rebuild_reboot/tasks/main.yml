@@ -121,5 +121,5 @@
 
         - name: Show authy manual followup
           ansible.builtin.debug:
-            msg: "manual_followup: 人が Wi-Fi 認証を確認してください。"
+            msg: "manual_followup: Authy healthcheck(playbooks/radius_healthcheck.yml)を流し、合格してから次のノードへ進んでください。"
           when: inventory_hostname == 'authy'

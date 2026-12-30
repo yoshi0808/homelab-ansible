@@ -214,7 +214,8 @@ if action == 'reboot':
         self.assertEqual(self.actions(), [])
         self.assertEqual(self.execute(node='decoy_radius'), 0, self.output)
         self.assertEqual(self.actions(), ['rebuild', 'listing', 'mute', 'reboot'])
-        self.assertIn('manual_followup', self.output)
+        self.assertIn('manual_followup: Authy healthcheck(playbooks/radius_healthcheck.yml)', self.output)
+        self.assertNotIn('Wi-Fi', self.output)
         self.assertEqual(self.events(), ['observe', 'observe', 'rebuild', 'listing', 'mute', 'reboot', 'settle', 'observe'])
 
     def test_failed_rebuild_invalidates_previous_record_even_after_unrelated_reboot(self):

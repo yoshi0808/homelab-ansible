@@ -55,7 +55,7 @@ HTTPの一覧は `ubuntu_ipv6_disable_http`、問い合わせ位置は `ubuntu_i
 
 `controller_ipv4` は互換性のため従来のキー名を維持し、両位置のHTTP結果をまとめる。HTTPの各項目の `location`、syslogの `send_location` / `query_location` が実際の問い合わせ位置を示す。問い合わせが失敗・タイムアウトしても他の結果を保持し、HTTPは `status: 0` と `error`、Lokiは `matched_lines: 0` と `error` に記録する。対象observerの確認結果は `target_observer_result` にrc・stderr・msgを保存し、確認失敗や対象collectorの実行失敗では各項目の `error` にもrcと理由を残す。HTTPでない応答や途中で切れた応答も個別失敗として保持する。全体の合格条件は従来と同じ。
 
-authyの自動確認が通っても、Wi-Fi再接続と適用後の認証成功ログは未確認として残す。Yoshinobu/Coordinatorがそれを確認するまで次ホストへ進まない。quoryの再起動直前にはYoshinobuが `corosync-qnetd-tool -l -v` を再実行し、両接続・両membership・同一Ring IDを確認する。
+authyは、自動確認が通ったあとに専用のhealthcheck（`playbooks/radius_healthcheck.yml`、Semaphoreでは `SAFE: Authy healthcheck`）を流し、合格してから次ホストへ進む。quoryの再起動直前にはYoshinobuが `corosync-qnetd-tool -l -v` を再実行し、両接続・両membership・同一Ring IDを確認する。
 
 ## 適用前のサービス名・経路の確認
 

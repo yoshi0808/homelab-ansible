@@ -148,7 +148,7 @@
           arm_acknowledged: "{{ ubuntu_ipv6_disable_armed }}"
           arm_unreachable: "{{ ubuntu_ipv6_disable_arm_raw.unreachable | default(false) }}"
           backup: "{{ ubuntu_ipv6_disable_rollback_to if ubuntu_ipv6_disable_rollback | bool else 'original' }}"
-          manual_followup: "{{ ['Yoshinobu: Wi-Fi を再接続し、新規認証の成功ログが適用時刻より後にあることを Coordinator が確認するまで次ホストへ進まない'] if inventory_hostname == 'authy' else [] }}"
+          manual_followup: "{{ ['Authy healthcheck(playbooks/radius_healthcheck.yml)を流し、合格してから次ホストへ進む'] if inventory_hostname == 'authy' else [] }}"
           failure_recovery: "失敗時は次ホストへ進まない。timer があれば期限まで待ち、IPv4 復旧と rollback の実効値を確認。再起動しない。"
 
     - name: Print complete evidence
