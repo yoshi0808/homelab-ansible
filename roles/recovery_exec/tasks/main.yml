@@ -279,6 +279,17 @@
   when: not ansible_check_mode
   tags: [destructive]
 
+- name: Deploy homelab-investigate-quory (Operator-only local observations)
+  ansible.builtin.copy:
+    src: homelab-investigate-quory
+    dest: /usr/local/bin/homelab-investigate-quory
+    owner: root
+    group: root
+    mode: "0755"
+  become: true
+  when: not ansible_check_mode
+  tags: [destructive]
+
 - name: Deploy homelab-recover-* wrapper scripts
   ansible.builtin.copy:
     src: "homelab-recover-{{ item.name }}"

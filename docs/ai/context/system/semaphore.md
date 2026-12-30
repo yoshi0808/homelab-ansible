@@ -38,7 +38,7 @@ quory 側の鍵を、ansy と同じ判断で消してはならない義務の正
 
 ## ジョブ結果の読み取り(2026-08-19、SQLite直読みからAPI経由へ移行)
 
-**Semaphoreのジョブ結果はREST API(`GET /project/{id}/tasks` 等)で読む。** AIが読む経路は名前付き操作 `homelab-semaphore-query`(`recovery_exec` が配備)に限る。**project role `guest`(読み取り専用)のトークンを使い、admin権限は持ち込まない。** project idは名前(`homelab-ansible`)で解決し固定値を持たない。トークンファイルは `/etc/homelab-recovery/semaphore-query-token`(root所有、named-user POSIX ACL read — Semaphoreが再作成するファイルではないため通常のACLで足りる)。設計の正本は `docs/ai/reviews/semaphore_query_api/2026-08-19_001_requirement.md`。
+**Semaphoreのジョブ結果はREST API(`GET /project/{id}/tasks` 等)で読む。** AIが読む経路は名前付き操作 `homelab-semaphore-query`(`recovery_exec` が配備)に限る。quoryのOperatorに認める範囲は `docs/ai/policies/execution_boundary_policy.md` EXEC-060 が定める。**project role `guest`(読み取り専用)のトークンを使い、admin権限は持ち込まない。** project idは名前(`homelab-ansible`)で解決し固定値を持たない。トークンファイルは `/etc/homelab-recovery/semaphore-query-token`(root所有、named-user POSIX ACL read — Semaphoreが再作成するファイルではないため通常のACLで足りる)。設計の正本は `docs/ai/reviews/semaphore_query_api/2026-08-19_001_requirement.md`。
 
 **このtokenを直接読む識別子は4つ**(2026-08-19、R13): `recovery-exec` / `incident-inspect` / `dev-investigate`(R9)に加え、`incident_investigate_run_user`(`yoshi`。旧設計ではsemaphore.dbの所有者として直接読めていたが、token file方式では明示ACLが要る——R13で追加)。**ただしincident-inspect自身のCodexセッションはこのtokenを実際には使わない**(R14)。incident-inspectのsandbox(`--sandbox read-only`)は外向き通信を塞ぐため、`homelab-semaphore-query`をこのセッションの中から呼んでも必ず失敗する(2026-08-19実測)。Semaphoreの情報はyoshi(`roles/incident_investigate`)がsandboxの外で先読みし、incident-inspect専用のcontext directoryへジョブ番号入りのファイル名(`semaphore-context-<job-id>.txt`)で渡す——workspaceとは別のディレクトリで、AGENTS.md(LLMが従う指示書)と同居させない設計にしている(独立レビューround2 High #1/#2/#3を参照、`docs/ai/reviews/semaphore_query_api/2026-08-19_002_implement.md`)。
 

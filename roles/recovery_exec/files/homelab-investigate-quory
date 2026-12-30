@@ -1,0 +1,73 @@
+#!/bin/bash -p
+# Operator-only local observations; never used by autonomous recovery Codex.
+# Privileged shell mode ignores caller startup files, functions and shell options.
+set -euo pipefail
+readonly PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+if [[ $# != 1 ]]; then
+  printf 'denied: expected one check name\n' >&2
+  exit 2
+fi
+case "$1" in
+  boot|failed|services|timers|disk|memory|load) ;;
+  *) printf 'denied: unknown check\n' >&2; exit 2 ;;
+esac
+
+# Every call below supplies literal arguments, never caller-supplied operands.
+run() {
+  /usr/bin/env -i PATH="$PATH" LC_ALL=C TZ=Asia/Tokyo "$@"
+}
+
+case "$1" in
+  boot)
+    run uptime -s
+    run uname -r
+    if run test -e /run/reboot-required; then
+      printf 'reboot-required: yes\n'
+      if run test -e /run/reboot-required.pkgs; then
+        printf 'reboot-required-packages:\n'
+        run cat /run/reboot-required.pkgs
+      else
+        rc=$?
+        [[ $rc == 1 ]] || exit "$rc"
+        printf 'reboot-required-packages: (not present)\n'
+      fi
+    else
+      rc=$?
+      [[ $rc == 1 ]] || exit "$rc"
+      printf 'reboot-required: no\n'
+    fi
+    ;;
+  failed)
+    if state=$(run systemctl --no-pager is-system-running); then
+      rc=0
+    else
+      rc=$?
+    fi
+    printf '%s\n' "$state"
+    case "$state:$rc" in
+      running:0|initializing:1|starting:1|degraded:1|maintenance:1|stopping:1) ;;
+      *) printf 'error: could not observe system state\n' >&2; exit 1 ;;
+    esac
+    run systemctl --no-pager --full list-units --failed --all
+    ;;
+  services)
+    run systemctl --no-pager show \
+      --property=Id,LoadState,ActiveState,SubState,UnitFileState,ActiveEnterTimestamp,NRestarts \
+      semaphore.service recovery-probe.service recovery-io.service \
+      corosync-qnetd.service chrony.service ssh.service
+    ;;
+  timers)
+    run systemctl --no-pager --full list-timers --all
+    ;;
+  disk)
+    run df -h
+    ;;
+  memory)
+    run free -h
+    ;;
+  load)
+    run uptime
+    ;;
+esac

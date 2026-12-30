@@ -30,6 +30,10 @@ deployment_drift_check_hosts: "control_nodes:dev_nodes:monitoring_servers:radius
 # 撤回された)。
 deployment_drift_check_files:
   - hosts: [quory]
+    src: roles/recovery_exec/files/homelab-investigate-quory
+    dest: /usr/local/bin/homelab-investigate-quory
+    playbook: playbooks/recovery_exec_setup.yml
+  - hosts: [quory]
     src: roles/recovery_probe/files/recovery-probe.py
     dest: /usr/local/sbin/recovery-probe.py
     playbook: playbooks/recovery_probe_setup.yml
