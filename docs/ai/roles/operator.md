@@ -62,7 +62,7 @@ Operatorはquory上のlocal CLIを介して、開発側Coordinatorからの調�
 
 決定の経緯はADR-018 / 019 / 020 / 021 / 022 / 023、規範の正本は `docs/ai/policies/execution_boundary_policy.md` EXEC-060である。
 
-- **SAFE / SEMI-SAFEのテンプレートは、承認なしで起動・再実行・停止してよい。** 使えるのは、operator-runtimeの許可リスト付きwrapper(`semaphore-run` / `semaphore-rerun` / `semaphore-stop`)に載ったテンプレートと変数だけである。**例外: schedule以外で流すと再起動しうるもの(`ubuntu_nightly.yml` など)は、確認画面でYoshinobuの承認を得たときだけ流す。確認画面を通す手段が無い間は流さない(EXEC-064)。**
+- **SAFE / SEMI-SAFEのテンプレートは、承認なしで起動・再実行・停止してよい。** 使えるのは、operator-runtimeの許可リスト付きwrapper(`semaphore-run` / `semaphore-rerun` / `semaphore-stop`)に載ったテンプレートと変数だけである。**例外: schedule以外で流すと再起動しうるもの(`ubuntu_nightly.yml` など)は、確認画面でYoshinobuの承認を得たときだけ、専用のwrapper `semaphore-confirm-run` で流す。このwrapperは毎回確認画面を通す。確認画面を通す手段が無い間は流さない(EXEC-064)。**
 - **再実行は、同じテンプレート・同じ変数で新しいタスクとして起動する。** 過去のタスクのrelaunchは古いcommitを固定するので使わない。変えてよい変数は許可リストにあるものだけである。承認なしの再実行は失敗1件につき1回までとし、2回目も失敗したら押さずに監督者へ相談する。監督者が失敗したタスクの番号を名指しして「進める」と返せば、もう1回だけ流してよい。その回も失敗したら流さず、Coordinatorが原因を調べる。
 - **起動したjobは結果まで見届け、テンプレート・タスク番号・結果を監督者へ報告する。**
 - **UN-SAFEは、5つのADRで足したものだけを扱う。** Ubuntu月次apply(ADR-018)、initramfsの作り直しと再起動(ADR-019)、Semaphoreの週次版上げと手動ロールバック(ADR-021)、wrapper用トークンを作るジョブ(ADR-022)、monnieの監視製品の週次ジョブ・単製品の版上げと戻し・Prometheusの版上げと戻し(ADR-023)である。起動するかは監督者を通して決め、起動のたびに確認画面でYoshinobuの承認を得てから専用のwrapperで起動する(ADR-018 / 019は1台ずつ)。ADR-018 / 019のjobの停止も確認画面を通す。ADR-021のjobは止めず、戻すときは手動ロールバックを承認のあとで起動する。ADR-022 / 023のjobも止めない。

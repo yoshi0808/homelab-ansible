@@ -27,7 +27,7 @@ Yoshinobu の決定(2026-12-22)による。
 ### 何を起動してよいか
 
 - **SAFE と SEMI-SAFE の本番テンプレートは、quory の Operator が承認なしで起動・再実行・停止してよい。** 報告は事後に、Yoshinobu とのチャットで行う。報告するのは、起動したテンプレート・タスク番号・結果である。(2026-12-30 に ADR-024 が、schedule 以外で流すと再起動しうるテンプレートは、確認画面で Yoshinobu の承認を得たときだけ流し、報告の相手は監督者にすると改めた。)
-- **UN-SAFE は、ADR で1つずつ足したものだけを対象にする。** 今は ADR-018(Ubuntu 月次 apply)と ADR-019(initramfs の作り直しと再起動)の2つで、起動の扱いは各 ADR のまま変えない。起動するかはチャットで決め、Operator の確認画面で承認を受ける。**この2つの job の停止は、確認画面を通して許す。** 各 ADR では停止を行わないとしていたので、これは各 ADR の決定を広げる。(2026-12-27 に ADR-021 が、UN-SAFE のうち Semaphore の週次版上げと手動ロールバックを足した。その2つの job は停止しない。)(2026-12-27 に ADR-022 が、wrapper 用トークンを作るジョブを足した。その job も停止しない。)
+- **UN-SAFE は、ADR で1つずつ足したものだけを対象にする。** 今は ADR-018(Ubuntu 月次 apply)と ADR-019(initramfs の作り直しと再起動)の2つで、起動の扱いは各 ADR のまま変えない。起動するかはチャットで決め、Operator の確認画面で承認を受ける。**この2つの job の停止は、確認画面を通して許す。** 各 ADR では停止を行わないとしていたので、これは各 ADR の決定を広げる。(2026-12-27 に ADR-021 が、UN-SAFE のうち Semaphore の週次版上げと手動ロールバックを足した。その2つの job は停止しない。)(2026-12-27 に ADR-022 が、wrapper 用トークンを作るジョブを足した。その job も停止しない。)(2026-12-28 に ADR-023 が、monnie の監視製品の週次ジョブ、単製品の版上げと戻し、Prometheus の版上げと戻しを足した。その job も停止しない。)(2026-12-30 に ADR-024 が監督者を置いたので、起動するかは監督者を通して決める。確認画面で Yoshinobu の承認を受けることは変わらない。)
 - **対象外(class によらず Operator は起動・再実行・停止しない):**
   - Semaphore の upgrade / rollback
   - Proxmox の patch apply / evacuate / restore
@@ -60,7 +60,7 @@ Yoshinobu の決定(2026-12-22)による。
 
 ### 手段
 
-- **起動・再実行・停止は、operator-runtime の wrapper だけが行う。** wrapper は `semaphore-run` / `semaphore-rerun` / `semaphore-stop` の3つで、どれも許可リストを持つ。許可リストに対象外のテンプレートを載せない。
+- **起動・再実行・停止は、operator-runtime の wrapper だけが行う。** wrapper は `semaphore-run` / `semaphore-rerun` / `semaphore-stop` の3つで、どれも許可リストを持つ。許可リストに対象外のテンプレートを載せない。(2026-12-31 追記: schedule 以外で流すと再起動しうるテンプレートを、毎回確認画面を通して起動する `semaphore-confirm-run` が加わった。扱いは ADR-024 と EXEC-064 のまま。)
 - **トークンは専用の Semaphore ユーザー(project role `task_runner`)のものとする。** guest のトークンとも ADR-018 / 019 のトークンとも別に発行し、別に失効できる。Operator はトークンを読めない。
 
 ### operator-runtime の変え方

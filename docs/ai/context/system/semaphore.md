@@ -82,7 +82,7 @@ ADR-023。operator-runtimeの専用wrapperが、週次ジョブ、単製品の�
 
 ## OperatorがSAFE / SEMI-SAFEのテンプレートを起動・再実行・停止するトークン(2026-12-22)
 
-ADR-020。operator-runtimeのwrapper `semaphore-run` / `semaphore-rerun` / `semaphore-stop` が、許可リストに載ったテンプレートだけを扱う。許可リストの正本はoperator-runtimeにある。
+ADR-020。operator-runtimeのwrapper `semaphore-run` / `semaphore-rerun` / `semaphore-stop` が、許可リストに載ったテンプレートだけを扱う。許可リストの正本はoperator-runtimeにある。schedule以外で流すと再起動しうるもの(`ubuntu_nightly.yml` など)は、別のwrapper `semaphore-confirm-run` が、毎回確認画面を通して起動する(EXEC-064)。下のトークンと許可リストの説明は、前の3つのwrapperについてのものである。`semaphore-confirm-run` の分はoperator-runtimeを見る。
 
 - トークンは専用のSemaphoreユーザーの `task_runner` のもので、guestトークンとも、上の2つ(Ubuntu月次apply / initramfs)のトークンとも別に発行し、別に失効できる。Operatorはトークンを読めない。
 - **このトークンもテンプレート単位に絞れない。** 漏れると、UN-SAFEやOperatorが扱わないテンプレートも起動できる。範囲を絞っているのはwrapperの許可リストである。ほかの用途へ流用しないことは上の節と同じ。

@@ -23,7 +23,7 @@ Yoshinobu の決定(2026-12-27)により、Operator の wrapper 用トークン�
 
 - **分類は UN-SAFE である**(Yoshinobu 決定)。Operator は承認なしには起動しない。
 - **起動は quory 上の専用 wrapper(operator-runtime)だけが行う。** 受け付ける値は次だけである。
-  - `token_kind`: role の表にある種類(今は `semaphore-upgrade` と `operator-token`)、または空(`ensure` のときだけ。表の全行)
+  - `token_kind`: role の表にある種類(今は `semaphore-upgrade` と `operator-token`)、または空(`ensure` のときだけ。表の全行)。(2026-12-28 に ADR-023 が `monitoring-update` を足し、種類は3つになった。)
   - `action`: `ensure` または `revoke`。`revoke` は `token_kind` の指定が要る
   - 同じテンプレートのジョブが動いている間は起動しない
 - **確認画面には、作る・作り直す・失効させる種類と、その結果を出す。** `operator-token` を `revoke` すると、この wrapper はそれ以降起動できなくなることも出す。
