@@ -32,7 +32,7 @@ ansy: 取り込み前DLP → Coordinator が受領
 
 ローカルの依頼作成は `python3 scripts/oprc-prepare.py <本文.json> --output <依頼.json>`。省略したtype/schema_versionをOPREQ/v1で補い、既存schema/DLPで検査して新規ファイルへ保存する。`--output`なしは既存依頼の検査のみで、欠落typeは拒否する。受信・回答待ちの確認はCoordinator Role「受信と回答待ちの再開」を参照する。
 
-**Coordinatorからの提出は `scripts/oprc-submit.sh` で行う。** 登録に成功すると、`request_id` と要旨を載せた通知文を出力する。要旨が空のときは登録しない(登録は取り消せないため、通知文を作れない依頼は登録より前に落ちる)。**登録は通知ではなく、Operatorセッションを起動するのはYoshinobuである** — 気づかせるのは送り手の責任である。Coordinatorは出力された通知文をClaude Codeのセッション間メッセージでOperatorのセッションへ送り、送れないときはYoshinobuに中継を頼む。Operatorは起動時に `list-pending` を見るため、通知が遅れてもrequestは見つかるが、それを通知を省く理由にしない。
+**Coordinatorからの提出は `scripts/oprc-submit.sh` で行う。** 登録に成功すると、`request_id` と要旨を載せた通知文を出力する。要旨が空のときは登録しない(登録は取り消せないため、通知文を作れない依頼は登録より前に落ちる)。**登録は通知ではなく、Operatorセッションを起動するのはYoshinobuである** — 気づかせるのは送り手の責任である。Coordinatorは出力された通知文をClaude Codeのセッション間メッセージでOperatorのセッションへ送り、送れないときは監督者(`docs/ai/roles/supervisor.md`)に中継を頼む。Operatorは起動時に `list-pending` を見るため、通知が遅れてもrequestは見つかるが、それを通知を省く理由にしない。
 
 **性質の異なる第2の経路が並走している。** すり合わせの会話と `request_id` は、Claude Codeのセッション間メッセージ(Remote Control経由)を通る。2026-12-11まではagmsgの remote team `homelab-ops` がこの役を担っていた(2026-12-12に廃止。経緯は `docs/ai/adr/017-retire-agmsg.md`)。**本経路の本文・DLP・spool・forced command はそれに一切関与しない** — メッセージは調査依頼・調査結果・開発修正依頼の本文を運ばず、逆にこの経路は会話を運ばない。どちらも情報交換だけを行う点は同じである。
 
@@ -156,7 +156,8 @@ server setup templateにscheduleを登録しない。git pull・template登録�
 
 1. `operator-channel show-status <request-id>`
 2. `operator-channel show-request <request-id>`
-3. purpose、target、requested_information、unconfirmedを整理する。読むだけで済む依頼はYoshinobuへの確認なしで次へ進む。状態を変える手順を含む依頼は、整理した内容をYoshinobuへ提示し、その手順の前で止まる。
+3. purpose、target、requested_information、unconfirmedを整理する。読むだけで済む依頼はYoshinobuへの確認なしで次へ進む。状態を変える手順を含む依頼は、整理した内容を監督者へ提示し、その手順の前で止まる。進めるときの承認はEXEC-060 / EXEC-064に従う。
+   登録していないコマンドが要るときは、EXEC-066の条件を満たすか確かめる。危ないか広すぎると感じたら、打つ前に監督者へ相談する。
 4. 調査に必要なRole、Policy、実効権限を確認する。
 5. 対応する場合だけ`accept-request`を実行する。
 6. 対応しない場合は理由を整理して`reject-request`を実行する(Yoshinobuの確認を通す)。
@@ -169,6 +170,7 @@ server setup templateにscheduleを登録しない。git pull・template登録�
 
 - OPREQがacceptedであることを確認する。
 - 事実は`observed_facts`、未確認事項は`unconfirmed`へ分ける。
+- 聞かれたことに要る最低限の事実だけを書く。聞かれていないことを広げない。
 - 生ログ、秘密情報、IPアドレスを含めない。
 - `operator-channel reply-opres <request-id>`へJSONをstdinで渡す。
 - DLPに拒否された場合は直接spoolへ書かず、内容を安全に再構成する。
@@ -177,4 +179,5 @@ server setup templateにscheduleを登録しない。git pull・template登録�
 
 - OPREQに対応する修正依頼は返信DEVREQとする。
 - quoryで独立して発見した障害はstandalone DEVREQとする。
+- 調べるコマンドが足りないときは、打たずに止まり、何が足りないかをDEVREQで出す。緊急のときに打ったコマンドも、解除のあとDEVREQで渡す(EXEC-065)。
 - 修正方法を決め打ちせず、観測事実、影響、再現条件、未確認事項を渡す。
