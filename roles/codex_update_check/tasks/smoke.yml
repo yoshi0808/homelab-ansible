@@ -1,0 +1,46 @@
+---
+# codexへ短い質問をして、答えが返るかを codex_update_check_smoke_ok に入れる。
+# 失敗しても play は止めない(判断は呼び出し側)。答えの本文とエラーの本文は
+# 認証に関わる文字列を含みうるため表示しない。
+- name: Reset the previous smoke result
+  ansible.builtin.set_fact:
+    codex_update_check_smoke_ok: false
+
+- name: Ask Codex a short question (one retry)
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - "{{ codex_update_check_smoke_user }}"
+      - --
+      - env
+      - "HOME={{ codex_update_check_smoke_home }}"
+      - timeout
+      - --kill-after=10
+      - "{{ codex_update_check_smoke_timeout }}"
+      - "{{ codex_update_check_codex_bin }}"
+      - exec
+      - --skip-git-repo-check
+      - "{{ codex_update_check_smoke_prompt }}"
+    chdir: "{{ codex_update_check_smoke_home }}"
+  become: true
+  register: codex_update_check_smoke_raw
+  until:
+    - codex_update_check_smoke_raw.rc | default(1) == 0
+    - codex_update_check_smoke_raw.stdout | default('') | trim | length > 0
+  retries: 1
+  delay: "{{ codex_update_check_smoke_retry_delay }}"
+  changed_when: false
+  # until を使い切ると failed_when: false でも失敗になるため、ここだけ ignore する。
+  ignore_errors: true
+  no_log: true
+
+- name: Record whether Codex answered
+  ansible.builtin.set_fact:
+    codex_update_check_smoke_ok: >-
+      {{ (codex_update_check_smoke_raw.rc | default(1) == 0)
+         and (codex_update_check_smoke_raw.stdout | default('') | trim | length > 0) }}
+
+- name: Show the smoke result without exposing Codex output
+  ansible.builtin.debug:
+    msg: "answered={{ codex_update_check_smoke_ok }} rc={{ codex_update_check_smoke_raw.rc | default('none') }}"

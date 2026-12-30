@@ -1,3 +1,23 @@
 ---
 codex_update_check_package: "@openai/codex"
 codex_update_check_npm_package: "npm"
+
+# 先に新版を入れるホスト。ここで動いた版だけを、残りのホストへ入れる。
+codex_update_check_first_host: ansy
+
+# 動作の確認(codexへの短い質問)。PATHの先頭のcodexは別の版のことがあるため、
+# このroleが更新する npm global の実体を絶対パスで指定する。
+codex_update_check_codex_bin: /usr/bin/codex
+# codexにログイン済みの、普段codexを使うユーザー。quoryではSemaphoreのジョブの
+# 実行ユーザーでもあり、codex-classify.sh と同じ認証を使う。
+codex_update_check_smoke_user: yoshi
+codex_update_check_smoke_home: "/home/{{ codex_update_check_smoke_user }}"
+codex_update_check_smoke_prompt: OKとだけ答えて
+codex_update_check_smoke_timeout: 120
+# 答えが返らないとき、この秒数だけ待ってもう1回だけ質問する。
+codex_update_check_smoke_retry_delay: 60
+
+# 新版を入れる前に各ホストへ置く「動くことをまだ確かめていない」印。動く版だと確かめ
+# たら消す。残っていれば、次の週は新版が無くても質問する。
+codex_update_check_state_dir: /var/lib/codex_update_check
+codex_update_check_marker: "{{ codex_update_check_state_dir }}/unverified"

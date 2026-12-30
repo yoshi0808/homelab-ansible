@@ -63,38 +63,81 @@
          and (codex_update_check_latest_version | default('', true) | length > 0) }}
 
 # ---------------------------------------------------------------------------
-# Phase 4: 差分があるホストのみ更新する
+# Phase 4: 差分があるホストを、1台ずつ順番に更新する
+# 先に codex_update_check_first_host へ入れ、動いた版だけを残りへ入れる。
+# 決まりの正本は docs/ai/policies/codex_update_policy.md。
 # ---------------------------------------------------------------------------
-- name: Update Codex CLI to the latest version
-  ansible.builtin.command:
-    cmd: "npm install -g {{ codex_update_check_package }}@latest"
-  become: true
-  register: codex_update_check_install_result
-  changed_when: codex_update_check_install_result.rc == 0
-  failed_when: false
-  # R4: destructive (npm install -g). command auto-skips under --check even
-  # without this when, but it is added explicitly per TS-014 / R4.
-  when:
-    - codex_update_check_needs_update | default(false)
-    - not ansible_check_mode
-  tags: [destructive]
+# 途中で新しい版が出ても、先のホストで確かめた版と同じものを入れる。
+- name: Fix the target version to the one the first host will verify
+  ansible.builtin.set_fact:
+    codex_update_check_target_version: "{{ _target }}"
+    codex_update_check_needs_update: >-
+      {{ (codex_update_check_collected | bool) and (codex_update_check_current_version != _target) }}
+  vars:
+    _target: >-
+      {{ hostvars[codex_update_check_first_host].codex_update_check_latest_version
+         | default(codex_update_check_latest_version | default('', true), true) }}
 
-- name: Record per-host update status
+- name: Record the status before any update
   ansible.builtin.set_fact:
     codex_update_check_status: >-
-      {{ 'would_update' if (codex_update_check_needs_update | default(false)) and (ansible_check_mode | bool)
-         else 'update_failed' if (codex_update_check_needs_update | default(false)) and (codex_update_check_install_result.rc | default(1)) != 0
-         else 'updated' if (codex_update_check_needs_update | default(false)) and (codex_update_check_install_result.rc | default(1)) == 0
-         else 'up_to_date' if (codex_update_check_collected | default(false))
-         else 'collection_failed' }}
-    # R1/AC1 note: without the 'would_update' branch, a host that genuinely
-    # needs an update would be classified 'update_failed' under --check
-    # (the install task above is skipped, so .rc stays undefined -> default
-    # 1 -> "!= 0"), which then lands in codex_update_check_all_failed_hosts
-    # below and trips the final `fail:` task, breaking AC1 (exit 0 under
-    # --check). The ansible_check_mode branch is evaluated first and only
-    # ever true when --check is passed, so normal-run behavior (AC2) is
-    # unchanged.
+      {{ 'collection_failed' if not (codex_update_check_collected | bool)
+         else 'up_to_date' if not (codex_update_check_needs_update | bool)
+         else 'would_update' if (ansible_check_mode | bool)
+         else 'held' }}
+
+- name: Update the first host
+  ansible.builtin.include_tasks: update.yml
+  when:
+    - inventory_hostname == codex_update_check_first_host
+    - codex_update_check_status == 'held'
+
+# 新版が無くても質問するのは次の2つの場合だけ。
+# - 前回、動くことを確かめられないまま終わった印が残っている(どちらのホストでも)。
+# - 先のホストは前から最新で、残りへ同じ版を入れる。
+- name: Look for a mark left by an unfinished update
+  ansible.builtin.stat:
+    path: "{{ codex_update_check_marker }}"
+  register: codex_update_check_marker_stat
+
+- name: Decide whether to ask the version already installed
+  ansible.builtin.set_fact:
+    codex_update_check_ask_installed: >-
+      {{ codex_update_check_status == 'up_to_date' and not (ansible_check_mode | bool)
+         and (codex_update_check_marker_stat.stat.exists
+              or (inventory_hostname == codex_update_check_first_host and _others_held | length > 0)) }}
+  vars:
+    _others_held: >-
+      {{ ansible_play_hosts_all | difference([codex_update_check_first_host])
+         | map('extract', hostvars) | selectattr('codex_update_check_status', 'defined')
+         | selectattr('codex_update_check_status', 'equalto', 'held') | list }}
+
+- name: Ask the version already installed
+  ansible.builtin.include_tasks: smoke.yml
+  when: codex_update_check_ask_installed | bool
+
+- name: Report the version already installed when it does not answer
+  ansible.builtin.set_fact:
+    codex_update_check_status: precheck_failed
+  when:
+    - codex_update_check_ask_installed | bool
+    - not codex_update_check_smoke_ok
+
+- name: Remove the mark when the version already installed answers
+  ansible.builtin.file:
+    path: "{{ codex_update_check_marker }}"
+    state: absent
+  become: true
+  when:
+    - codex_update_check_ask_installed | bool
+    - codex_update_check_smoke_ok
+
+- name: Update the remaining host only after the first host works
+  ansible.builtin.include_tasks: update.yml
+  when:
+    - inventory_hostname != codex_update_check_first_host
+    - codex_update_check_status == 'held'
+    - hostvars[codex_update_check_first_host].codex_update_check_status | default('') in ['updated', 'up_to_date']
 
 # ---------------------------------------------------------------------------
 # Phase 1n: npm本体 - 現在バージョン取得
@@ -222,7 +265,8 @@
             'host': item,
             'status': hostvars[item].codex_update_check_status | default('collection_failed'),
             'current': hostvars[item].codex_update_check_current_version | default('?'),
-            'latest': hostvars[item].codex_update_check_latest_version | default('?'),
+            'latest': hostvars[item].codex_update_check_target_version | default('?', true),
+            'installed': hostvars[item].codex_update_check_installed_version | default(hostvars[item].codex_update_check_current_version, true) | default('?', true),
           }] }}
       loop: "{{ ansible_play_hosts_all }}"
       loop_control:
@@ -231,7 +275,7 @@
     - name: Classify updated / failed hosts
       ansible.builtin.set_fact:
         codex_update_check_updated_hosts: "{{ codex_update_check_results | selectattr('status', 'equalto', 'updated') | list }}"
-        codex_update_check_failed_hosts: "{{ codex_update_check_results | selectattr('status', 'in', ['update_failed', 'collection_failed']) | list }}"
+        codex_update_check_failed_hosts: "{{ codex_update_check_results | rejectattr('status', 'in', ['updated', 'up_to_date', 'would_update']) | list }}"
 
     - name: Build per-host npm summary
       ansible.builtin.set_fact:
@@ -269,6 +313,14 @@
         slack_status: "{{ 'error' if codex_update_check_all_failed_hosts | length > 0 else 'info' }}"
         slack_title: >-
           [codex_update_check] {{ 'ERROR' if codex_update_check_all_failed_hosts | length > 0 else 'Codex CLI / npm updated' }}
+        codex_update_check_status_text:
+          collection_failed: 版を調べられなかった、またはホストに届かなかった。更新していない
+          precheck_failed: 今の版で質問に答えが返らない。更新していない。認証・利用上限・通信か、前回の戻しの失敗で残った版を確かめる
+          update_failed: 新版を入れられなかった。前の版のまま動いている
+          rolled_back: 新版が動かなかったので、前の版へ戻した。前の版は動いている
+          rollback_failed: 新版が動かず、前の版へ戻しても動くことを確かめられない。人の対応が要る
+          interrupted: 更新の途中で止まった。どの版が入っているか確かめる
+          held: 先のホストで動くことを確かめられなかったので、更新していない
         slack_message: |
           Codex CLI 更新実施:
           {% for r in codex_update_check_updated_hosts %}
@@ -284,7 +336,8 @@
           {% endfor %}
           失敗:
           {% for r in codex_update_check_failed_hosts %}
-          - {{ r.host }}: Codex CLI status={{ r.status }} (current={{ r.current }}, latest={{ r.latest }})
+          - {{ r.host }}: Codex CLI {{ codex_update_check_status_text[r.status] | default(r.status) }}
+            (前の版={{ r.current }}, 新版={{ r.latest }}, 今の版={{ r.installed }})
           {% endfor %}
           {% for r in codex_update_check_npm_failed_hosts %}
           - {{ r.host }}: npm status={{ r.status }} (current={{ r.current }}, latest={{ r.latest }})

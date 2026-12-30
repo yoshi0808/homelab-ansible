@@ -1,0 +1,103 @@
+---
+# 1台分の更新: 今の版で質問 → 印を置く → 新版を入れる → 質問 → だめなら前の版へ
+# 戻して質問 → 動く版なら印を消す。
+# 結果は codex_update_check_status に入れる。--check では呼ばれない。
+# 途中で接続が切れても最後の通知に載るよう、先に interrupted を入れておく。
+- name: Mark the update as started
+  ansible.builtin.set_fact:
+    codex_update_check_status: interrupted
+
+- name: Ask the current version first
+  ansible.builtin.include_tasks: smoke.yml
+
+- name: Stop here when even the current version does not answer
+  ansible.builtin.set_fact:
+    codex_update_check_status: precheck_failed
+  when: not codex_update_check_smoke_ok
+
+- name: Create the state directory
+  ansible.builtin.file:
+    path: "{{ codex_update_check_state_dir }}"
+    state: directory
+    mode: '0755'
+  become: true
+  when: codex_update_check_status != 'precheck_failed'
+
+- name: Leave a mark that the installed version is not verified yet
+  ansible.builtin.copy:
+    content: "previous={{ codex_update_check_current_version }} target={{ codex_update_check_target_version }}\n"
+    dest: "{{ codex_update_check_marker }}"
+    mode: '0644'
+  become: true
+  when: codex_update_check_status != 'precheck_failed'
+
+# blockのwhenは中のtaskごとに評価し直される。smoke_ok は途中で書き換わるので、
+# ここの条件には使わない。
+- name: Install the new version and see whether it works
+  when: codex_update_check_status != 'precheck_failed'
+  block:
+    - name: Update Codex CLI to the target version
+      ansible.builtin.command:
+        cmd: "npm install -g {{ codex_update_check_package }}@{{ codex_update_check_target_version }}"
+      become: true
+      register: codex_update_check_install_result
+      changed_when: codex_update_check_install_result.rc == 0
+      failed_when: false
+      tags: [destructive]
+
+    - name: Read the version after the update
+      ansible.builtin.include_tasks: installed_version.yml
+
+    - name: Ask the version after the update
+      ansible.builtin.include_tasks: smoke.yml
+
+    # npm が失敗しても、前の版のまま動いていれば戻す必要は無い(update_failed)。
+    - name: Judge the update
+      ansible.builtin.set_fact:
+        codex_update_check_status: >-
+          {{ 'interrupted' if not codex_update_check_smoke_ok
+             else 'updated' if (codex_update_check_install_result.rc | default(1) == 0
+                                and codex_update_check_installed_version == codex_update_check_target_version)
+             else 'update_failed' if codex_update_check_installed_version == codex_update_check_current_version
+             else 'interrupted' }}
+  rescue:
+    # 想定外のtask失敗でも、下の戻しへ進む。
+    - name: Go to the rollback after an unexpected failure
+      ansible.builtin.set_fact:
+        codex_update_check_status: interrupted
+
+- name: Roll back to the previous version
+  when: codex_update_check_status == 'interrupted'
+  block:
+    - name: Reinstall the previous Codex CLI version
+      ansible.builtin.command:
+        cmd: "npm install -g {{ codex_update_check_package }}@{{ codex_update_check_current_version }}"
+      become: true
+      register: codex_update_check_rollback_result
+      changed_when: codex_update_check_rollback_result.rc == 0
+      failed_when: false
+      tags: [destructive]
+
+    - name: Read the version after the rollback
+      ansible.builtin.include_tasks: installed_version.yml
+
+    - name: Ask the version after the rollback
+      ansible.builtin.include_tasks: smoke.yml
+
+    - name: Judge the rollback
+      ansible.builtin.set_fact:
+        codex_update_check_status: >-
+          {{ 'rolled_back' if (codex_update_check_smoke_ok
+                               and codex_update_check_installed_version == codex_update_check_current_version)
+             else 'rollback_failed' }}
+  rescue:
+    - name: Report the rollback as failed after an unexpected failure
+      ansible.builtin.set_fact:
+        codex_update_check_status: rollback_failed
+
+- name: Remove the mark once the installed version is known to work
+  ansible.builtin.file:
+    path: "{{ codex_update_check_marker }}"
+    state: absent
+  become: true
+  when: codex_update_check_status in ['updated', 'update_failed', 'rolled_back']

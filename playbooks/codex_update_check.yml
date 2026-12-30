@@ -9,6 +9,10 @@
 # 更新でSemaphoreUIプロセス自体やジョブ実行環境には影響しないため、systemd
 # timerではなくSemaphoreUIのスケジュール機能を使う。
 #
+# 順番と戻し(2026-12-30): ansyへ先に入れ、codexへの短い質問に答えが返った版だけを
+# quoryへ入れる。答えが返らなければ前の版へ自動で戻し、#alertsへ知らせる。決まりの
+# 正本は docs/ai/policies/codex_update_policy.md。質問は --check では行わない。
+#
 # tester-gate: check-mode-native — 2026-07-31 round2でrisk-acceptedから変換
 # (docs/ai/reviews/check_mode_semantics/2026-07-31_006_round2_requirement.md
 # バッチC)。TS-009の条件1(実害の軽さ)は満たす: 更新対象はCodex CLIという
@@ -20,12 +24,13 @@
 # リスクの性質は変わらないと判断(2026-07-10)。
 # 一方でTS-009の条件2(破壊的な本体操作を省いた検証には意味がない)は満たさ
 # ない: バージョン収集(npm list/npm view/npm --version等、計6個のcommand)
-# は実更新(npm install -g、計2箇所)と別タスクに分かれており、比較部分だけ
+# は実更新(npm install -g、計3箇所)と別タスクに分かれており、比較部分だけ
 # でも「更新が必要か」を`--check`で安全にプレビューできる
 # (2026-07-31_004_classification_audit.md §2.4)。roles/codex_update_check/
-# tasks/main.ymlのバージョン収集taskには`check_mode: false`を、npm install
-# の2taskには`when: not ansible_check_mode`+`tags: [destructive]`を付けて
-# いる。詳細は
+# tasks/main.ymlのバージョン収集taskには`check_mode: false`を付けている。
+# npm installは、Codex CLIでは--checkのとき読み込まれないtasks/update.ymlに
+# だけあり、npm本体では`when: not ansible_check_mode`を付けている。いずれも
+# `tags: [destructive]`。詳細は
 # docs/ai/reviews/codex_update_check/2026-07-09_001_requirement.md、
 # docs/ai/reviews/codex_update_check/2026-07-10_005_requirement.md、
 # docs/ai/policies/ansible_test_safety_policy.md。

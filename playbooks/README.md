@@ -132,7 +132,7 @@ Semaphoreのロールバックは復旧をdpkgの状態に依存させないた�
 
 | Playbook | 対象 | 用途 | `tester-gate` | Policy | 主な role / 実装 |
 | --- | --- | --- | --- | --- | --- |
-| [`codex_update_check.yml`](codex_update_check.yml) | `localhost`, `ansy:quory` | Codex CLIの更新確認・更新 | `check-mode-native` | 一部だけ: [proxmox_operations](../docs/ai/policies/proxmox_operations_policy.md) | `codex_update_check` |
+| [`codex_update_check.yml`](codex_update_check.yml) | `localhost`, `ansy:quory` | Codex CLIの更新。ansyで動いた版だけをquoryへ入れ、動かなければ前の版へ戻す | `check-mode-native` | [codex_update](../docs/ai/policies/codex_update_policy.md)、一部だけ: [proxmox_operations](../docs/ai/policies/proxmox_operations_policy.md) | `codex_update_check` |
 | [`radius_healthcheck.yml`](radius_healthcheck.yml) | `radius_servers` | FreeRADIUS/RADIUS基盤のhealthcheck | `safe-readonly` | [ubuntu_vm_patch](../docs/ai/policies/ubuntu_vm_patch_policy.md) | `radius_healthcheck` |
 | [`sandbox_auto_patch.yml`](sandbox_auto_patch.yml) | `sandbox_nodes` | sandbox自身のunattended-upgradesへupdates pocketと必要時04:00自動再起動を追加 | `check-mode-native` | 一部だけ: [execution_boundary](../docs/ai/policies/execution_boundary_policy.md) | `sandbox_auto_patch` |
 | [`serial_getty_mask.yml`](serial_getty_mask.yml) | `ansy:monnie:quory:authy`（`target_hosts`で変更可。主に新しく作ったVMの1台） | 未使用`serial-getty@ttyS0`の停止・mask | `check-mode-native` | [ubuntu_vm_patch](../docs/ai/policies/ubuntu_vm_patch_policy.md) | playbook内tasks |
