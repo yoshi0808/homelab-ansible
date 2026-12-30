@@ -11,8 +11,6 @@
 
 ## Now(進行中)
 
-**operator-runtimeを作業用コピーで直す仕組み(ADR-020改訂、`docs/ai/reviews/operator_prohibitions/`): 使い始めた。Operatorの次の起動の確かめを待つ段階**。quoryでの結果は `2026-12-29_005_live_results.md`(quory側の報告)。待つのは、Operatorが次に起動したとき、operator-runtimeの新しい `AGENTS.md` を読んで動くこと。確かめたらAuditorで閉じる。
-
 **Semaphore 2.20.23(`docs/ai/reviews/semaphore_upgrade_2_20/`): 観測の条件はそろった。証拠の取得 → Tester の判定 → Auditor で閉じる段階**。版上げ後に最初に失敗したジョブ semaphore-2328 / 2329(2026-12-20、Alloy setup)で bundle が作られ、どちらにも一次調査の結果がある(2026-12-26 に `bundle-list` / `investigation-list` で確認)。Coordinator が dispatch(`bundle-show`)で証拠を取り、Tester の判定を経て Auditor で閉じる(requirement R6 の表)。
 
 **incident-inspect の codex モデルを `gpt-6.1-sol` へ上書き中**(`docs/ai/reviews/codex_model_override/2026-12-21_005_acceptance.md`)。2026-12-21から、Yoshinobuの判断。戻したら(IC-045)この行を消す。recovery-exec は既定のまま。
