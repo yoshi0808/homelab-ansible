@@ -1,12 +1,12 @@
 # Operations Context: Semaphoreの日次退避物を再構築時に使う
 
 作成日: 2026-08-17
-更新日: 2026-09-07
+更新日: 2026-12-30
 
 **位置づけ**: `roles/semaphore_db_backup`がSynology NFSへ作る1世代を、
 Semaphoreの新規インストール後にproject設定とserver設定の参考として使う際の
-範囲を記録する。完全DB復旧の手順ではない。要件の正本は
-`docs/ai/reviews/semaphore_db_backup/2026-09-07_011_requirement_api_backup.md`。
+範囲を記録する。完全DB復旧の手順ではない。何を保存し、いつ止まるかの正本は
+`docs/ai/policies/semaphore_config_policy.md`。
 
 値（保存先path、保持世代数）はここへ複製しない。正本は
 `roles/semaphore_db_backup/defaults/main.yml`。
