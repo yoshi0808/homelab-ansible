@@ -27,9 +27,19 @@ Yoshinobu の決定(2026-12-13)により、initramfs の作り直しと再起動
 - **トークンは専用の Semaphore ユーザー(project role `task_runner`)のもので(`~/.semaphore/initramfs-reboot-token`)、ADR-018 のトークンとも guest トークンとも別に発行し、別に失効できる。** Operator はトークンを読めず、wrapper は呼ぶたびに確認画面を通る(Claude Code の権限設定の ask)。
 - **playbook の gate は playbook が持つ。** `90-no-network.conf` の確認、initrd の中身の検査(不合格なら再起動しない)、quory の qnetd の確認、authy / monnie の mute、事後確認は、起動の経路によって変わらない。
 - **広げるのはこのテンプレート1つだけである。** Operator に sudo は許さない。ほかのテンプレートの起動、再実行、停止、schedule の変更は行わない。人が Semaphore で直接起動する経路はそのまま残す。(2026-12-22 に ADR-020 が、SAFE / SEMI-SAFE のテンプレートの起動・再実行・停止を Operator に許した。UN-SAFE のうち Operator が扱うのは、今も ADR-018 とこの ADR の2つだけである。このテンプレートの job の停止は、確認画面を通して行ってよいと改めた。)(2026-12-27 に ADR-021 が、UN-SAFE のうち Semaphore の週次版上げと手動ロールバックを Operator の扱いに足した。)(2026-12-27 に ADR-022 が、wrapper 用トークンを作るジョブを UN-SAFE の Operator の扱いに足した。)
-- authy は再起動のあとで、人が Wi-Fi 認証を確かめるまで次のノードへ進まない。
+- authy は再起動のあとで、人が Wi-Fi 認証を確かめるまで次のノードへ進まない。(2026-12-30 に Yoshinobu の決定で改めた。authy の再起動のあとは、専用の healthcheck(`playbooks/radius_healthcheck.yml`)に合格すれば次のノードへ進んでよく、人が Wi-Fi 認証を確かめるのは待たない。今の決まりは下の「今の4台でやり直すとき」。)
 
-規範は `docs/ai/policies/execution_boundary_policy.md` EXEC-060、役割は `docs/ai/roles/operator.md`、手順は quory 側の runtime の `AGENTS.md` と `CONNECTIONS.md` に置く。
+規範は `docs/ai/policies/execution_boundary_policy.md` EXEC-060、役割は `docs/ai/roles/operator.md`、手順は quory 側の runtime の `AGENTS.md` と `CONNECTIONS.md` に置く。今の4台でやり直すときの決まりは、次の節に置く。
+
+### 今の4台でやり直すとき(2026-12-30 追記)
+
+ansy / monnie / authy / quory で initramfs を作り直して再起動するときは、上の決定に加えて次に従う。新しく立てる Ubuntu での決まりは `docs/ai/policies/ubuntu_vm_patch_policy.md` UV-102 / UV-103 に置く。
+
+- **quory は最後にする。** quory を再起動すると、ジョブを流す Semaphore も Operator のセッションも止まるので、ほかの3台が済んでからにする。
+- quory は、起き直したあとに事後確認(`phase=post`)に合格するまで完了としない。
+- authy と monnie は、再起動のあとに専用の healthcheck(`playbooks/radius_healthcheck.yml` / `playbooks/monitoring_healthcheck.yml`)に合格してから、次のノードへ進む。このジョブの事後確認は、サービスの待ち受けまでは見ないためである。authy で人が Wi-Fi 認証を確かめるのは待たない。
+- 時間帯は決めず、承認したときに動かす。
+- このジョブは、失敗しても Slack へ通知しない。UV-103 に書いた UV-006 の例外は、この場合にも当てる。結果は Operator がチャットで報告する。
 
 ## Consequences
 

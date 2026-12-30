@@ -1,6 +1,6 @@
 # Ubuntu VM Patch Policy
 
-本書はhomelabのUbuntu nodeに対するpatch、reboot、healthcheck、通知の許可、禁止、停止条件、判断軸の正本である。環境事実と実装・運用詳細は対応Contextを参照し、競合時は本Policyを優先する。
+本書はhomelabのUbuntu nodeに対するpatch、reboot、healthcheck、通知、および全nodeに共通の設定の許可、禁止、停止条件、判断軸の正本である。環境事実と実装・運用詳細は対応Contextを参照し、競合時は本Policyを優先する。
 
 ## 1. 目的
 
@@ -57,7 +57,7 @@ non-apt productの初期対象は`monnie`へmanual installされたPrometheusだ
 
 ## 3. 対応するPlaybook
 
-次の7入口を本Policyに関連する索引として列挙する。列挙自体は変更操作の許可を意味せず、実行可否は本Policyの各UV規範、playbook先頭のtester-gate、入力gateをすべて満たす場合に限る。
+次の11入口を本Policyに関連する索引として列挙する。列挙自体は変更操作の許可を意味せず、実行可否は本Policyの各UV規範、playbook先頭のtester-gate、入力gateをすべて満たす場合に限る。
 
 | Playbook | Policy上の役割 |
 |---|---|
@@ -68,6 +68,10 @@ non-apt productの初期対象は`monnie`へmanual installされたPrometheusだ
 | `prometheus_update_check.yml` | non-apt Prometheusの確認・manual update・rollbackの専用入口。UV-035〜UV-039が許可・禁止境界を定める |
 | `monnie_package_update.yml` | monnieの監視製品(Grafana / Loki / Alloy / unpoller)を1製品ずつ確認・update・rollbackする入口。UV-096が範囲を定める |
 | `monitoring_weekly_update.yml` | UV-096の「承認なしで当てる範囲」を、人の承認なしに1製品ずつ当てる週次の入口。UV-097が条件を定める |
+| `ubuntu_ipv6_disable.yml` | IPv6を禁止する設定を1台へ入れる・確かめる・戻す入口(UV-099) |
+| `dracut_no_network.yml` | 起動の途中でネットワークを動かさないdracutの設定を1台へ置く入口(UV-100) |
+| `serial_getty_mask.yml` | 使わないシリアル端末(COMポート)のログイン待ち受けを無効にする入口(UV-101) |
+| `initramfs_rebuild_reboot.yml` | 起動用ファイル(initramfs)を作り直し、中身を確かめてから1台を再起動する入口(UV-103) |
 
 `prometheus_update_check.yml`はmonnieのnon-apt Prometheusを対象に、`prometheus_update_check_operation=inspect|update|rollback`を1本のplaybookで扱う。
 
@@ -203,6 +207,41 @@ non-apt versionはcurrentとlatestをread-only GETし、両方を数値version�
 
 <!-- UV-056 -->
 healthcheckが`WARNING`または`CRITICAL`なら通知対象と判定する。
+
+### Ubuntu nodeの共通設定と、反映のための再起動
+
+この項の設定と再起動は、UV-002が定めるAnsibleの役割の範囲の、もう1つの例外として行う。
+
+<!-- UV-099 -->
+**IPv6を禁止する。新しく立てるUbuntuにも必ず入れる。** 自分自身との通信に使う `::1` を除き、どのネットワークの口にもIPv6アドレスを持たせない。IPv6は使っておらず、IPv6の通信でファイアウォールを避けられる脆弱性(CVE-2026-139281)への対応として禁止した。
+
+<!-- UV-100 -->
+**起動の途中でネットワークを動かさないように、dracutを設定する。新しく立てるUbuntuにも必ず入れる。** 動かすと、UV-099のIPv6の禁止が解けることがある。
+
+**例外として、起動の途中でネットワークを使うnodeには入れない。** ネットワーク越しに起動するnodeや、ネットワークを使ってディスクの暗号を解くnodeのことである。`dracut_no_network.yml` は、置く前にこれを確かめ、当てはまるか、判定できなければ、何も変えずに止まる。
+
+> **注釈: dracutと、この設定が要る理由**
+>
+> - **initramfs**は、Ubuntuが起動の最初に読み込む小さな起動用ファイルである。ディスクの本体を使えるようにするまでの間だけ働く。**dracut**は、このinitramfsを作る道具で、必要な部品(dracutのモジュール)を選んで中に詰める。
+> - 2026-12-11にansyでinitramfsを作り直したとき、`systemd-networkd` というモジュールが入った。これは起動の途中でネットワークを動かす部品である。その結果、起動中にeth0(ansyのネットワークの口)の `disable_ipv6` が0に戻り、IPv6の禁止が効かなくなった。
+> - そこで、`/etc/dracut.conf.d/90-no-network.conf` に `omit_dracutmodules+=" net-lib systemd-networkd "` と書き、ネットワーク用の2つのモジュールをinitramfsに入れないようdracutに指示する。設定ファイルの中身の正本は `roles/dracut_no_network/files/90-no-network.conf` である。
+> - 今のUbuntu nodeは自分のディスクから起動するので、起動の途中でネットワークは要らない。ネットワーク越しに起動するVMには当てはまらない。
+> - 出典: `docs/ai/reviews/dracut_no_network/2026-12-13_001_requirement.md`
+
+<!-- UV-101 -->
+**シリアル端末(COMポート、`ttyS0`)のログイン待ち受けを無効にする。** シリアル端末は、画面とキーボードの代わりにCOMポートの線をつないで操作する、古くからある方法である。VMにはつながる先のCOMポートが無いのに、Ubuntuが待ち受けを始めようとして失敗し、約10秒おきにエラーを出し続けるためである。VMの操作はProxmoxのWeb画面で行えるので、無効にしても困らない。
+
+quoryは対象にしない。物理機で実物のCOMポートがあり、このエラーも出ていないためである。`serial_getty_mask.yml` は、対象を省くとquoryにも当たる。**実行するときは必ず対象を指定し、quoryを入れない。**
+
+<!-- UV-102 -->
+新しく立てたUbuntuには、UV-099とUV-100の設定を両方入れてから、UV-103を行う。どちらかが欠けていると、UV-103の検査で止まる。
+
+<!-- UV-103 -->
+**UV-099とUV-100の設定を入れたら、initramfsを作り直して再起動する。** dracutの設定は、作り直して再起動するまで効かないためである。`initramfs_rebuild_reboot.yml` で1台ずつ、毎回Yoshinobuの承認を得て行う。作り直した中身を確かめ、合格しなければ再起動しない。
+
+このジョブは、失敗してもSlackへ通知しない(UV-006の例外)。結果はOperatorがチャットで報告する。
+
+今の4台でやり直すときは、ADR-019に従う。
 
 ## 5. ライフサイクル・処理フロー
 
@@ -404,3 +443,4 @@ Prometheusのupdateとrollbackは、`prometheus_update_check.yml`を`-e promethe
 | 2026-12-20 | UV-066にpost-checkの`WARNING`を加え、UV-076にnightlyのreboot後post-checkが`WARNING`のときの行(`#alerts` / `warning`)を足した。実装はWARNINGを`ok`として送っていたので、実装をUV-076に合わせて直した(Yoshinobu決定)。案件記録: `docs/ai/reviews/policy_audit_small_bundle/` |
 | 2026-12-28 | UV-096〜UV-098を新設し、monnieの監視製品の版の上げ方を製品ごとの表で定めた(Yoshinobu決定)。Grafanaだけをマイナーも確認の側に置いたのは、Grafanaのマイナー更新でUniFiダッシュボードが描画できなくなった前例による。表の「承認なしで当てる範囲」を週次のjobが当てる例外を、UV-002 / UV-015 / UV-019 / UV-028 / UV-035 / UV-038 / UV-085 / UV-086に足した。UV-087 / UV-089に、系統の幅をUV-096が定めることを足した。§3の索引に`monnie_package_update.yml`と`monitoring_weekly_update.yml`を足した。案件記録: `docs/ai/reviews/monnie_package_update/` |
 | 2026-12-28 | UV-096に、表のaptの製品をmonthly full-upgradeの判定とapplyで今の版に留め、候補を分けて示すこと、留められないときは止めることを足した。UV-019に、full-upgradeの実適用がそれらの版を変えないことを足した(Yoshinobu決定)。UV-038の実行者に、人の承認のあとでOperatorが起動する形(ADR-023)を足した。案件記録: `docs/ai/reviews/monnie_package_update/` |
+| 2026-12-30 | UV-099〜UV-103を新設し、Ubuntu nodeの共通設定(IPv6の禁止、dracutの設定、シリアル端末の待ち受けの無効化)と、initramfsの作り直しと再起動の決まりを足した。新しく立てるUbuntuにもIPv6の禁止を必ず入れること、dracutのことを注釈で書くこと、シリアル端末の待ち受けを無効にすること、dracutの設定も新しく立てるUbuntuに必ず入れること、initramfsの再起動のジョブの失敗をSlackへ出さずOperatorが報告することはYoshinobu決定(2026-12-30)。今の4台でinitramfsを作り直すときの決まりはADR-019に置いた。§3の索引に4本を足した。既存のUV番号の本文は変えていない。案件記録: `docs/ai/reviews/ubuntu_node_settings_policy/` |
