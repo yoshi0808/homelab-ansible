@@ -239,7 +239,7 @@ quoryは対象にしない。物理機で実物のCOMポートがあり、この
 <!-- UV-103 -->
 **UV-099とUV-100の設定を入れたら、initramfsを作り直して再起動する。** dracutの設定は、作り直して再起動するまで効かないためである。`initramfs_rebuild_reboot.yml` で1台ずつ、毎回Yoshinobuの承認を得て行う。作り直した中身を確かめ、合格しなければ再起動しない。
 
-このジョブは、失敗してもSlackへ通知しない(UV-006の例外)。結果はOperatorがチャットで報告する。
+このジョブのplaybookは、自分ではSlackへ通知しない(UV-006の例外)。成功も失敗も、Semaphoreが`#semaphore`へ短く知らせる。くわしい結果はOperatorがチャットで報告する。
 
 今の4台でやり直すときは、ADR-019に従う。
 
@@ -444,3 +444,4 @@ Prometheusのupdateとrollbackは、`prometheus_update_check.yml`を`-e promethe
 | 2026-12-28 | UV-096〜UV-098を新設し、monnieの監視製品の版の上げ方を製品ごとの表で定めた(Yoshinobu決定)。Grafanaだけをマイナーも確認の側に置いたのは、Grafanaのマイナー更新でUniFiダッシュボードが描画できなくなった前例による。表の「承認なしで当てる範囲」を週次のjobが当てる例外を、UV-002 / UV-015 / UV-019 / UV-028 / UV-035 / UV-038 / UV-085 / UV-086に足した。UV-087 / UV-089に、系統の幅をUV-096が定めることを足した。§3の索引に`monnie_package_update.yml`と`monitoring_weekly_update.yml`を足した。案件記録: `docs/ai/reviews/monnie_package_update/` |
 | 2026-12-28 | UV-096に、表のaptの製品をmonthly full-upgradeの判定とapplyで今の版に留め、候補を分けて示すこと、留められないときは止めることを足した。UV-019に、full-upgradeの実適用がそれらの版を変えないことを足した(Yoshinobu決定)。UV-038の実行者に、人の承認のあとでOperatorが起動する形(ADR-023)を足した。案件記録: `docs/ai/reviews/monnie_package_update/` |
 | 2026-12-30 | UV-099〜UV-103を新設し、Ubuntu nodeの共通設定(IPv6の禁止、dracutの設定、シリアル端末の待ち受けの無効化)と、initramfsの作り直しと再起動の決まりを足した。新しく立てるUbuntuにもIPv6の禁止を必ず入れること、dracutのことを注釈で書くこと、シリアル端末の待ち受けを無効にすること、dracutの設定も新しく立てるUbuntuに必ず入れること、initramfsの再起動のジョブの失敗をSlackへ出さずOperatorが報告することはYoshinobu決定(2026-12-30)。今の4台でinitramfsを作り直すときの決まりはADR-019に置いた。§3の索引に4本を足した。既存のUV番号の本文は変えていない。案件記録: `docs/ai/reviews/ubuntu_node_settings_policy/` |
+| 2026-12-30 | UV-103の通知の文を直した(Yoshinobu決定)。「失敗してもSlackへ通知しない」は事実と違い、Semaphore自身が成功も失敗も`#semaphore`へ知らせている。通知しないのはplaybookだけである。通知の動きは変えていない。案件記録: `docs/ai/reviews/ubuntu_node_settings_policy/` |

@@ -39,7 +39,7 @@ ansy / monnie / authy / quory で initramfs を作り直して再起動すると
 - quory は、起き直したあとに事後確認(`phase=post`)に合格するまで完了としない。
 - authy と monnie は、再起動のあとに専用の healthcheck(`playbooks/radius_healthcheck.yml` / `playbooks/monitoring_healthcheck.yml`)に合格してから、次のノードへ進む。このジョブの事後確認は、サービスの待ち受けまでは見ないためである。authy で人が Wi-Fi 認証を確かめるのは待たない。
 - 時間帯は決めず、承認したときに動かす。
-- このジョブは、失敗しても Slack へ通知しない。UV-103 に書いた UV-006 の例外は、この場合にも当てる。結果は Operator がチャットで報告する。
+- このジョブの playbook は、自分では Slack へ通知しない。成功も失敗も、Semaphore が `#semaphore` へ短く知らせる。UV-103 に書いた UV-006 の例外は、この場合にも当てる。くわしい結果は Operator がチャットで報告する。
 
 ## Consequences
 
