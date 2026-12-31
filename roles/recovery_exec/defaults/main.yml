@@ -90,6 +90,7 @@ recovery_exec_targets:
       - grafana-server
       - loki
       - unpoller
+      - alloy
     investigate_extra:
       - name: prometheus-targets
         cmd: "curl -fsS --max-time 10 http://localhost:9090/api/v1/targets || echo 'prometheus-targets: request failed or timed out'"

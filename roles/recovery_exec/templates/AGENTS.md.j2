@@ -18,7 +18,7 @@ All commands are wrapper scripts. **Call only the commands listed below.**
 Anything not listed is outside this agent's remit: if a task appears to need it,
 stop and report instead of reaching for another command.
 
-Do not call `homelab-investigate-quory`: it is for the Operator only.
+Do not call `homelab-investigate-quory`: it is not for this agent.
 
 ### Investigation (homelab-investigate-*)
 
@@ -43,7 +43,7 @@ System checks:
 - `disk` — disk usage (df -h)
 - `memory` — RAM usage + OOM kernel messages
 - `load` — CPU load average (uptime)
-- `network` — IP addresses, routes, DNS
+- `network` — IP addresses, routes, DNS, IPv6 state (`disable_ipv6` values, default route present or absent)
 - `ports` — listening ports (ss -ltnup)
 - `ports-process` — the same listing run as root, so it also shows the process of sockets owned by other users
 - `journal-system` — recent OS-level warnings/errors
@@ -99,7 +99,8 @@ Service checks:
 - `grafana-server` — systemctl status grafana-server
 - `loki` — systemctl status loki
 - `unpoller` — systemctl status unpoller
-- `journal-prometheus`, `journal-grafana-server`, `journal-loki`, `journal-unpoller` — last 100 log lines
+- `alloy` — systemctl status alloy (investigate only: `homelab-recover-monnie` does not restart it)
+- `journal-prometheus`, `journal-grafana-server`, `journal-loki`, `journal-unpoller`, `journal-alloy` — last 100 log lines
 - `journal-<service>-1h` — log lines from the last 1 hour (e.g. `journal-prometheus-1h`)
 - `journal-<service>-24h` — log lines from the last 24 hours
 - `journal-<service>-err` — priority err and above, last 24h
@@ -111,7 +112,7 @@ System checks:
 - `disk` — disk usage
 - `memory` — RAM usage + OOM kernel messages
 - `load` — CPU load average
-- `network` — IP addresses, routes, DNS
+- `network` — IP addresses, routes, DNS, IPv6 state (`disable_ipv6` values, default route present or absent)
 - `ports` — listening ports
 - `ports-process` — the same listing run as root, so it also shows the process of sockets owned by other users
 - `journal-system` — recent OS-level warnings/errors
@@ -421,6 +422,7 @@ Restarts freeradius on authy (no arguments).
 homelab-recover-monnie
 ```
 Restarts prometheus, grafana-server, loki, unpoller on monnie (no arguments).
+It does not restart `alloy`. If `alloy` is the only service down, do not run it; report instead.
 
 ## Recovery Procedure (Ladder)
 

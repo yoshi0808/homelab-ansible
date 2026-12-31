@@ -17,6 +17,7 @@ set -euo pipefail
 cmd="${SSH_ORIGINAL_COMMAND:-status}"
 
 PKG_PATTERN_RE='^[A-Za-z0-9._+*-]{1,64}$'
+APT_PACKAGE_RE='^[a-z0-9][a-z0-9+.-]{0,63}$'
 
 pkg_list() {
   local pattern="$1" rc
@@ -65,12 +66,157 @@ kernel_status() (
   fi
 )
 
+ipv6_state() (
+  # Catalog §12 (A1). States only: no address is printed. A failed route
+  # lookup must not read as "absent", so it exits non-zero instead.
+  shopt -s nullglob
+  local -a flags=(/proc/sys/net/ipv6/conf/*/disable_ipv6)
+  local flag name value routes
+
+  if [[ -z "${flags[0]:-}" ]]; then
+    if [[ -e /proc/sys/net/ipv6/conf ]]; then
+      echo 'error: could not list the IPv6 settings' >&2
+      return 1
+    fi
+    echo 'ipv6: not available in this kernel'
+    return 0
+  fi
+  for flag in "${flags[@]}"; do
+    name="${flag%/disable_ipv6}"
+    value="$(cat "$flag")" || {
+      echo 'error: could not read an IPv6 setting' >&2
+      return 1
+    }
+    printf 'disable_ipv6 %s: %s\n' "${name##*/}" "$value"
+  done
+  routes="$(ip -6 route show default)" || {
+    echo 'error: could not read the IPv6 default route' >&2
+    return 1
+  }
+  if [[ -n "$routes" ]]; then
+    echo 'ipv6-default-route: present'
+  else
+    echo 'ipv6-default-route: absent'
+  fi
+)
+
+apt_policy() {
+  # Catalog §12 (A2). apt-cache falls back to a regex search when no package
+  # has this exact name, so only the first stanza headed "<package>:" (or
+  # "<package>:<arch>:" for a foreign architecture) is read. Source URLs are
+  # reduced to their host name: user info, port and path are never printed.
+  # apt's own messages can quote a source URL with its credentials, so its
+  # stderr is dropped and replaced by a fixed message.
+  local package="$1" policy
+  policy="$(LC_ALL=C apt-cache policy -- "$package" 2>/dev/null)" || {
+    echo 'error: apt-cache policy failed' >&2
+    return 1
+  }
+  LC_ALL=C awk -v package="$package" '
+    function add_source(version, name) {
+      if (index(", " sources[version] ", ", ", " name ", ") > 0) return
+      sources[version] = sources[version] (sources[version] == "" ? "" : ", ") name
+    }
+    function shown(version) {
+      return sources[version] == "" ? "(none)" : sources[version]
+    }
+    /^[^ ]/ {
+      rest = substr($0, length(package) + 2)
+      active = (! found && index($0, package ":") == 1 && rest ~ /^([a-z0-9-]+:)?$/)
+      current = ""
+      if (active) { found = 1; label = substr($0, 1, length($0) - 1) }
+      next
+    }
+    ! active { next }
+    $1 == "Installed:" { installed = $2; next }
+    $1 == "Candidate:" { candidate = $2; next }
+    /^ (\*\*\*|   ) [^ ]/ { current = ($1 == "***") ? $2 : $1; next }
+    current != "" && $1 ~ /^-?[0-9]+$/ {
+      if ($2 == "/var/lib/dpkg/status") next
+      host = $2
+      if (host !~ /^[a-z][a-z0-9+.-]*:\/\//) { add_source(current, "(not a network source)"); next }
+      sub(/^[a-z][a-z0-9+.-]*:\/\//, "", host)
+      sub(/\/.*$/, "", host)
+      sub(/^.*@/, "", host)
+      sub(/:[0-9]+$/, "", host)
+      if (host !~ /^[A-Za-z0-9.-]+$/) host = "(not a network source)"
+      add_source(current, host)
+    }
+    END {
+      if (! found) {
+        print "package: " package
+        print "result: not known to apt on this host"
+        exit 0
+      }
+      print "package: " label
+      if (installed == "" || candidate == "") {
+        print "error: unexpected apt-cache output" > "/dev/stderr"
+        exit 1
+      }
+      print "installed: " installed
+      print "installed-sources: " shown(installed)
+      print "candidate: " candidate
+      print "candidate-sources: " shown(candidate)
+    }
+  ' <<<"$policy"
+}
+
+show_help() {
+  # Catalog §12 (A3): names and operands only. Keep in step with the case
+  # statement below; the offline test compares the two.
+  cat <<'HELP'
+help
+{% for svc in target_item.investigate_services %}
+{{ svc }}
+journal-{{ svc }}
+journal-{{ svc }}-1h
+journal-{{ svc }}-24h
+journal-{{ svc }}-err
+journal-{{ svc }}-warn
+{% endfor %}
+status
+failed
+disk
+memory
+load
+network
+ports
+ports-process
+kernel-status
+kmod-list
+stale-libs
+journal-system
+dmesg
+pkg-list [pattern]
+apt-policy <package>
+journal-ssh <30m|1h|2h|6h|12h|24h>
+deployed-hash <recovery-push|recovery-trigger-unit|investigate-dispatch|action-script|authorized-keys{% if 'loki' in target_item.investigate_services %}|loki-helper{% endif %}>
+unit-cat <{% for svc in target_item.investigate_services %}{{ svc }}|{% endfor %}recovery-trigger@.service>
+users
+unit-files
+forced-command-keys
+{% for extra in target_item.investigate_extra | default([]) %}
+{{ extra.name }}
+{% endfor %}
+{% if 'loki' in target_item.investigate_services %}
+loki-count <YYYY-MM-DDTHH:MM> <5m|10m|15m|30m|1h|3h|6h|12h|24h>
+loki-window <unifi|network-devices|pve-nodes|sophos-fw|ubuntu-nodes> <YYYY-MM-DDTHH:MM> <5m|10m|15m|30m|1h> <any|error|warning|info>
+loki-errors <YYYY-MM-DDTHH:MM> <1h|6h|12h|24h>
+loki-text <all|unifi|network-devices|pve-nodes|sophos-fw|ubuntu-nodes> <YYYY-MM-DDTHH:MM> <1h|6h|24h|3d|7d> <text>
+{% endif %}
+HELP
+}
+
 if [[ "$cmd" == *$'\n'* || "$cmd" == *$'\r'* ]]; then
   echo "denied: command contains a line break" >&2
   exit 1
 fi
 
 case "$cmd" in
+  help)
+    show_help
+    ;;
+
   # --- Service checks (systemctl status / journalctl) ---
 {% for svc in target_item.investigate_services %}
   {{ svc }})
@@ -120,6 +266,8 @@ case "$cmd" in
     ip route
     echo "---"
     resolvectl status 2>/dev/null || cat /etc/resolv.conf
+    echo "---"
+    ipv6_state
     ;;
   ports)
     ss -ltnup
@@ -161,6 +309,18 @@ case "$cmd" in
       }
     fi
     pkg_list "$pattern"
+    ;;
+  apt-policy|apt-policy\ *)
+    read -r _ package extra <<<"$cmd"
+    if [[ -z "$package" || -n "$extra" ]]; then
+      echo "denied: invalid parameter count for 'apt-policy'" >&2
+      exit 1
+    fi
+    [[ "$package" =~ $APT_PACKAGE_RE ]] || {
+      echo "denied: invalid package for apt-policy" >&2
+      exit 1
+    }
+    apt_policy "$package"
     ;;
 
   # --- journal-ssh (catalog §7, D7, 2026-08-03) ---

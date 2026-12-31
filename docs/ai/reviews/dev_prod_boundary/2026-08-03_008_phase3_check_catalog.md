@@ -432,3 +432,31 @@ requirement: `docs/ai/reviews/dispatch_host_state_vocabulary/2026-11-14_001_requ
 | P(pve1 / pve2) | +7 | +4(H1/H2/H3/H4) | **+11** | — | **+11** |
 
 `stale-libs`の配備物は`roles/recovery_exec/files/homelab-stale-libs`であり、`playbooks/recovery_exec_setup.yml`から`roles/recovery_exec/tasks/target_setup.yml`がG/Pへcopyする。copy配備物なので`roles/deployment_drift_check/defaults/main.yml`のTier 1対象にも加える。class Qのdispatchは同様に`playbooks/dev_investigate_setup.yml`から`roles/dev_investigate/tasks/main.yml`がcopyし、既存のTier 1対象を維持する。
+
+---
+
+## 12. 追加 — IPv6の状態・パッケージの版・語彙の一覧・Alloy(2026-12-31、Yoshinobu承認)
+
+plan: `docs/ai/reviews/investigate_vocabulary_additions/2026-12-31_001_plan.md`
+
+§0の不変条件I-1〜I-7をそのまま適用する。どれもsudoを使わず、sudoersは変えない。
+
+| # | check | class | operand と検証 | 実行内容 |
+|---|---|---|---|---|
+| A1 | `network`(既存に追記) | Q / G | なし | 末尾に、`/proc/sys/net/ipv6/conf/*/disable_ipv6` の値と、IPv6のデフォルトルートの `present` / `absent` を足す。経路の中身とアドレスは、この追記では出さない。経路を読めないときは `absent` とせず、非ゼロで終わる |
+| A2 | `apt-policy <package>` | Q / G | `^[a-z0-9][a-z0-9+.-]{0,63}$`。1つだけ。ワイルドカード不可 | `apt-cache policy` から、入っている版、候補の版、それぞれの配布元のホスト名だけを出す。URLの利用者名・パスワード・ポート・パスは出さない。名前が完全に一致するパッケージだけを読む。`apt-cache` のエラー文は出さず、固定の文に置き換える |
+| A3 | `help` | Q / G / P | なし | 使える名前と引数を出す。Qはunitの一覧も出す |
+| A4 | `alloy`、`journal-alloy`(`-1h` / `-24h` / `-err` / `-warn`)、`unit-cat alloy` | G(monnieだけ) | 既存のサービスと同じ | 既存のサービスと同じ。`status` にも `alloy` が入る。再起動の対象(`action_services`)には足さない |
+
+- `help` の一覧と、実際に受け付ける名前・決まった値が一致することは、`roles/recovery_exec/tests/test_investigate_vocabulary.py` が確かめる。**checkを足すときは `show_help` にも足す。**
+- `help` と `apt-policy` は、§10・§11と同じく、quory上の `homelab-investigate-*` には足していない。`network` の追記と `alloy` は、そちらからも見える。
+
+### 12.1 総数の更新
+
+| class | §11時点のD系列 | §12追加 | D系列の今回追加後 | D系列外の加算 | dispatch実数 |
+|---|---:|---:|---:|---:|---:|
+| Q(quory) | 29 | +2(A2/A3) | **31** | +4(OPRC) | **35** |
+| G(authy / monnie) | +10 | +2(A2/A3) | **+12** | — | **+12** |
+| P(pve1 / pve2) | +11 | +1(A3) | **+12** | — | **+12** |
+
+A1は既存のcheckの出力を増やすだけなので数えない。A4は、§9までと同じく、ホストごとのサービスの一覧から生じるので数えない。

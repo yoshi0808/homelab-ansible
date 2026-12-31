@@ -1,5 +1,6 @@
 #!/bin/bash -p
-# Operator-only local observations; never used by autonomous recovery Codex.
+# Local observations for the Operator and the incident capture collector;
+# never used by autonomous recovery Codex.
 # Privileged shell mode ignores caller startup files, functions and shell options.
 set -euo pipefail
 readonly PATH=/usr/sbin:/usr/bin:/sbin:/bin

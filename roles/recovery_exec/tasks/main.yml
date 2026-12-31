@@ -279,7 +279,7 @@
   when: not ansible_check_mode
   tags: [destructive]
 
-- name: Deploy homelab-investigate-quory (Operator-only local observations)
+- name: Deploy homelab-investigate-quory (local observations for the Operator and incident capture)
   ansible.builtin.copy:
     src: homelab-investigate-quory
     dest: /usr/local/bin/homelab-investigate-quory

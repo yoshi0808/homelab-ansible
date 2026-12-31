@@ -123,7 +123,56 @@ valid_node_task_limit() {
   [[ "$1" =~ ^[1-9][0-9]{0,2}$ ]]
 }
 
+show_help() {
+  # Catalog §12 (A3): names and operands only. Keep in step with the case
+  # statement below; the offline test compares the two.
+  cat <<'HELP'
+help
+cluster-status
+cluster-resources
+ha-status
+ha-config
+replication-status
+replication-list
+replication-read <vmid-N>
+vm-status <vmid>
+vm-config <vmid>
+vm-tasks <vmid> <limit 1-2000>
+task-log <UPID>
+node-tasks <limit 1-999>
+cluster-quorum
+corosync-links
+corosync-quorum
+storage-status
+storage-status-one <storage>
+zpool-health
+zpool-status
+zfs-list
+zfs-list-vm <vmid>
+vm-conf-stat <vmid>
+journal-replication
+journal-system
+journal-cluster
+journal-unit <pvescheduler|pvestatd|pve-cluster|corosync|pvedaemon> <30m|1h|2h|6h|12h|24h>
+journal-ssh <30m|1h|2h|6h|12h|24h>
+pkg-list [pattern]
+kernel-status
+kmod-list
+ports
+stale-libs
+deployed-hash <investigate-dispatch-pve|authorized-keys>
+unit-cat <pvescheduler|pvestatd|pve-cluster|corosync|pvedaemon>
+users
+unit-files
+forced-command-keys
+HELP
+}
+
 case "$check" in
+  help)
+    [[ -z "$p1" && -z "$p2" ]] || deny_count
+    show_help
+    ;;
   cluster-status)
     [[ -z "$p1" && -z "$p2" ]] || deny_count
     sudo -n /usr/bin/pvesh get /cluster/status --output-format json

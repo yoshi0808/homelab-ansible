@@ -28,7 +28,8 @@
 # and the oprc/ library it imports, not here. Total is now 31. None of the
 # original 25 arms, their arity checks, or their denial text changed by one
 # character to make room for these. §11 adds two checks, so the total is now
-# 33.
+# 33. §12 adds help and apt-policy (total 35) and appends the IPv6 state to
+# network.
 #
 # 2026-08-25 (docs/ai/reviews/investigate_acl_observation/
 # 2026-08-25_001_requirement.md): acl-status's fixed name->path table grew
@@ -119,6 +120,7 @@ NAME_RE='^[a-zA-Z0-9_-]+$'
 # stays structurally unspellable.
 FILE_RE='^[a-zA-Z0-9_+-]+\.json$'
 PKG_PATTERN_RE='^[A-Za-z0-9._+*-]{1,64}$'
+APT_PACKAGE_RE='^[a-z0-9][a-z0-9+.-]{0,63}$'
 # Operator Request Channel request_id / cursor (plan §2.5/§2.6). Kept
 # identical to oprc/ids.py's REQUEST_ID_RE, which re-validates
 # independently (same multilayer discipline as BUNDLE_ID_RE above). "." and
@@ -128,6 +130,26 @@ OPRC_REQUEST_ID_RE='^req-[0-9]{8}T[0-9]{6}\+0900-[0-9a-f]{16}$'
 
 # unit enum shared by status / journal-unit / unit-cat / deployed-hash's own
 # self-entry. Fixed list only — never taken from an operand.
+readonly VALID_UNITS=(
+  recovery-probe.service
+  recovery-probe-sandbox.service
+  recovery-io.service
+  homelab-incident-capture.service
+  homelab-incident-capture.timer
+  homelab-incident-investigate.service
+  homelab-incident-investigate.timer
+  semaphore.service
+  ansible-cert-renew-quory.service
+  ansible-cert-renew-quory.timer
+  worktree-sync.service
+  worktree-sync.timer
+  ansible-authy-healthcheck.timer
+  ansible-monitoring-healthcheck.timer
+  ansible-proxmox-healthcheck.timer
+  ansible-proxmox-hw-check.timer
+  ansible-proxmox-patch-dryrun.timer
+)
+
 _is_valid_unit() {
   # An array + loop, not a multi-line `case` pattern: a `case` pattern list
   # split across lines with backslash-newline keeps each continued line's
@@ -136,32 +158,155 @@ _is_valid_unit() {
   # every entry after the first line silently unmatchable. See the implement
   # record for this file.
   local u="$1" valid
-  local units=(
-    recovery-probe.service
-    recovery-probe-sandbox.service
-    recovery-io.service
-    homelab-incident-capture.service
-    homelab-incident-capture.timer
-    homelab-incident-investigate.service
-    homelab-incident-investigate.timer
-    semaphore.service
-    ansible-cert-renew-quory.service
-    ansible-cert-renew-quory.timer
-    worktree-sync.service
-    worktree-sync.timer
-    ansible-authy-healthcheck.timer
-    ansible-monitoring-healthcheck.timer
-    ansible-proxmox-healthcheck.timer
-    ansible-proxmox-hw-check.timer
-    ansible-proxmox-patch-dryrun.timer
-  )
-  for valid in "${units[@]}"; do
+  for valid in "${VALID_UNITS[@]}"; do
     [[ "$u" == "$valid" ]] && return 0
   done
   return 1
 }
 
+ipv6_state() (
+  # Catalog §12 (A1). States only: no address is printed. A failed route
+  # lookup must not read as "absent", so it exits non-zero instead.
+  shopt -s nullglob
+  local -a flags=(/proc/sys/net/ipv6/conf/*/disable_ipv6)
+  local flag name value routes
+
+  if [[ -z "${flags[0]:-}" ]]; then
+    if [[ -e /proc/sys/net/ipv6/conf ]]; then
+      echo 'error: could not list the IPv6 settings' >&2
+      return 1
+    fi
+    echo 'ipv6: not available in this kernel'
+    return 0
+  fi
+  for flag in "${flags[@]}"; do
+    name="${flag%/disable_ipv6}"
+    value="$(cat "$flag")" || {
+      echo 'error: could not read an IPv6 setting' >&2
+      return 1
+    }
+    printf 'disable_ipv6 %s: %s\n' "${name##*/}" "$value"
+  done
+  routes="$(ip -6 route show default)" || {
+    echo 'error: could not read the IPv6 default route' >&2
+    return 1
+  }
+  if [[ -n "$routes" ]]; then
+    echo 'ipv6-default-route: present'
+  else
+    echo 'ipv6-default-route: absent'
+  fi
+)
+
+apt_policy() {
+  # Catalog §12 (A2). apt-cache falls back to a regex search when no package
+  # has this exact name, so only the first stanza headed "<package>:" (or
+  # "<package>:<arch>:" for a foreign architecture) is read. Source URLs are
+  # reduced to their host name: user info, port and path are never printed.
+  # apt's own messages can quote a source URL with its credentials, so its
+  # stderr is dropped and replaced by a fixed message.
+  local package="$1" policy
+  policy="$(LC_ALL=C apt-cache policy -- "$package" 2>/dev/null)" || {
+    echo 'error: apt-cache policy failed' >&2
+    return 1
+  }
+  LC_ALL=C awk -v package="$package" '
+    function add_source(version, name) {
+      if (index(", " sources[version] ", ", ", " name ", ") > 0) return
+      sources[version] = sources[version] (sources[version] == "" ? "" : ", ") name
+    }
+    function shown(version) {
+      return sources[version] == "" ? "(none)" : sources[version]
+    }
+    /^[^ ]/ {
+      rest = substr($0, length(package) + 2)
+      active = (! found && index($0, package ":") == 1 && rest ~ /^([a-z0-9-]+:)?$/)
+      current = ""
+      if (active) { found = 1; label = substr($0, 1, length($0) - 1) }
+      next
+    }
+    ! active { next }
+    $1 == "Installed:" { installed = $2; next }
+    $1 == "Candidate:" { candidate = $2; next }
+    /^ (\*\*\*|   ) [^ ]/ { current = ($1 == "***") ? $2 : $1; next }
+    current != "" && $1 ~ /^-?[0-9]+$/ {
+      if ($2 == "/var/lib/dpkg/status") next
+      host = $2
+      if (host !~ /^[a-z][a-z0-9+.-]*:\/\//) { add_source(current, "(not a network source)"); next }
+      sub(/^[a-z][a-z0-9+.-]*:\/\//, "", host)
+      sub(/\/.*$/, "", host)
+      sub(/^.*@/, "", host)
+      sub(/:[0-9]+$/, "", host)
+      if (host !~ /^[A-Za-z0-9.-]+$/) host = "(not a network source)"
+      add_source(current, host)
+    }
+    END {
+      if (! found) {
+        print "package: " package
+        print "result: not known to apt on this host"
+        exit 0
+      }
+      print "package: " label
+      if (installed == "" || candidate == "") {
+        print "error: unexpected apt-cache output" > "/dev/stderr"
+        exit 1
+      }
+      print "installed: " installed
+      print "installed-sources: " shown(installed)
+      print "candidate: " candidate
+      print "candidate-sources: " shown(candidate)
+    }
+  ' <<<"$policy"
+}
+
+show_help() {
+  # Catalog §12 (A3): names and operands only. Keep in step with the case
+  # statement below; the offline test compares the two.
+  cat <<'HELP'
+help
+bundle-list
+bundle-show <semaphore-N> <summary.json|semaphore-log.log|semaphore-hosts.log|semaphore-errors.log>
+investigation-list
+investigation-show <semaphore-N> <md|json>
+report-playbooks
+report-list <playbook> [target]
+report-show <playbook> [target] <filename.json>
+failed
+disk
+memory
+load
+network
+ports
+kernel-status
+kmod-list
+journal-system
+dmesg
+pkg-list [pattern]
+apt-policy <package>
+status
+journal-unit <unit> <30m|1h|2h|6h|12h|24h> [lines 1-10000]
+journal-ssh <30m|1h|2h|6h|12h|24h>
+unit-cat <unit>
+semaphore-query <recent-failed|running|task-errors|task-hosts|task-output|task-time|template-list|schedule-list> <n|id>
+deployed-hash <recovery-probe|incident-capture-collector|incident-investigate|recovery-push-dispatch|reports-helper|bundle-helper|semaphore-query|worktree-sync|investigate-dispatch-quory>
+acl-status <yoshi-home|semaphore-dir|semaphore-db|reports-root|incident-inspect-root|incident-inspect-context>
+users
+unit-files
+forced-command-keys
+operator-request-submit
+operator-outbound-list [cursor]
+operator-message-get <request-id>
+operator-request-status <request-id>
+HELP
+  echo 'units:'
+  printf '  %s\n' "${VALID_UNITS[@]}"
+}
+
 case "$check" in
+  help)
+    [[ -z "$p1" && -z "$p2" && -z "$p3" ]] || deny_count
+    show_help
+    ;;
   # --- Q-A: failure bundle reference (R14c) — delegates to
   # incident-bundle-helper, which holds its own fixed BASE and re-validates
   # independently (defense in depth; this dispatch does not trust its own
@@ -264,6 +409,8 @@ case "$check" in
     ip route
     echo "---"
     resolvectl status 2>/dev/null || cat /etc/resolv.conf
+    echo "---"
+    ipv6_state
     ;;
   ports)
     [[ -z "$p1" && -z "$p2" && -z "$p3" ]] || deny_count
@@ -300,6 +447,12 @@ case "$check" in
         [[ "$rc" -eq 1 ]] || exit "$rc"
       }
     fi
+    ;;
+
+  apt-policy)
+    [[ -n "$p1" && -z "$p2" && -z "$p3" ]] || deny_count
+    [[ "$p1" =~ $APT_PACKAGE_RE ]] || deny_invalid package
+    apt_policy "$p1"
     ;;
 
   # --- Q-D: quory-specific (5) ---

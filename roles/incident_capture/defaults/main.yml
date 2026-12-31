@@ -74,13 +74,16 @@ incident_capture_base_snapshot_targets:
     ops: [cluster-quorum, ha-status]
 
 # 失敗ホストに対応する操作がある場合に追加で取る操作。
-# キーに無いホスト(quory自身・ansy等)は追加snapshotを取らない。その事実と
+# quoryは自分の上のwrapper(homelab-investigate-quory、recovery_exec role)を呼ぶ。
+# ログを含まないチェックだけを選ぶ。
+# キーに無いホスト(ansy、localhost等)は追加snapshotを取らない。その事実と
 # host名はbundle summaryのsnapshot.hostへ残すが、collection_errorsにはしない。
 incident_capture_failure_snapshot_ops:
   authy: [status, failed, disk, journal-system]
   monnie: [status, failed, disk, journal-system]
   pve1: [cluster-quorum, ha-status]
   pve2: [cluster-quorum, ha-status]
+  quory: [services, failed, disk]
 
 # systemd timer間隔(OQ2提案値: 5分)。OnCalendar形式。
 incident_capture_schedule: "*:0/5"

@@ -78,6 +78,7 @@ Step 1の収集器は、quory上で周期的に (1) `notify.yml` が残したレ
 - **(c) c-1を採用。** `homelab-semaphore-query` に、`task.start` / `task.end` を**切り詰めずに**返すクエリを1つ追加する。既存4クエリの挙動は変更しない。スキーマ不一致・SQLiteロック・行なしは、いずれも握りつぶさずバンドルの `collection_errors[]` へ `{what, why}` として記録し、収集器の終了コードを定義済みの非ゼロにする(AC5)。
 - **(d) d-2を採用。** 設定JSONの固定表から名前を選び、`/usr/local/bin/homelab-investigate-<host> <操作名>` を**名前で呼ぶだけ**にする。文字列連結でコマンドを作らない。対象は「基礎セット: pve1/pve2 の `cluster-quorum` / `ha-status`」+「失敗ホストに対応する操作があればそのホストの `status` / `failed` / `disk` / `journal-system`」。存在しない場合は `collection_errors[]` へ明記する。
   - **補正(Coordinator、2026-10-03)**: 失敗ホストが固定表のキーに無い場合は、`collection_errors[]` ではなくバンドルの `snapshot.host` へ「操作が無かった」事実とホスト名を記録する。キーはあるが操作が空、またはホスト名が文字列として判定できない場合は従来どおり `collection_errors[]` へ記録する。カタログ拡張のループは結論を出した — 該当したのは quory(`localhost` を含む)と ansy であり、どちらも操作を足さない(quoryから ansy への到達経路は無く、`localhost` 発の recovery probe 通知は対象が別ホストのため quory の現況が判断材料にならない)。記録したまま毎周期 `exit 2` を出すと `Failed to start` が読まれなくなるためである。案件記録は `docs/ai/reviews/incident_capture_unregistered_host/`。
+  - **補正(Yoshinobu決定、2026-12-31)**: 失敗ホストが `quory` のときは、`homelab-investigate-quory` の `services` / `failed` / `disk` を取る。このwrapperは2026-12-30に新設され、ログを出さない。`localhost` と `ansy` は、上の補正のまま操作を足さない。案件記録は `docs/ai/reviews/investigate_vocabulary_additions/`。
 - **(補) スナップショットは新規イベントのある周期だけ取る。** 収集器は毎周期まずspoolとSemaphoreの差分だけを見て、新規が無ければ**SSHを1本も張らずに** exit 0 する。これにより起動間隔(OQ2、提案5分)を短くしても対象ホストへの平常時負荷が増えない。
 
 ## Trade-off Analysis
