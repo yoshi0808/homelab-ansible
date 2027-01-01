@@ -23,7 +23,7 @@ Yoshinobu の決定(2026-12-27)により、Operator の wrapper 用トークン�
 
 - **分類は UN-SAFE である**(Yoshinobu 決定)。Operator は承認なしには起動しない。
 - **起動は quory 上の専用 wrapper(operator-runtime)だけが行う。** 受け付ける値は次だけである。
-  - `token_kind`: role の表にある種類(今は `semaphore-upgrade` と `operator-token`)、または空(`ensure` のときだけ。表の全行)。(2026-12-28 に ADR-023 が `monitoring-update` を足し、種類は3つになった。)
+  - `token_kind`: role の表にある種類(今は `semaphore-upgrade` と `operator-token`)、または空(`ensure` のときだけ。表の全行)。(2026-12-28 に ADR-023 が `monitoring-update` を足し、種類は3つになった。)(2027-01-01 に ADR-025 により `confirm-run` を足し、種類は4つになった。)
   - `action`: `ensure` または `revoke`。`revoke` は `token_kind` の指定が要る
   - 同じテンプレートのジョブが動いている間は起動しない
 - **確認画面には、作る・作り直す・失効させる種類と、その結果を出す。** `operator-token` を `revoke` すると、この wrapper はそれ以降起動できなくなることも出す。
@@ -43,4 +43,4 @@ Yoshinobu の決定(2026-12-27)により、Operator の wrapper 用トークン�
 
 - wrapper 用トークンの作成・作り直し・失効は、Yoshinobu が確認画面で承認するだけでよくなる。残る手作業は、最初の1回のボタンと、`operator-token` が使えなくなったときの同じボタンだけである。
 - `operator-token` のトークンが漏れると、project 内の任意のテンプレートを起動できる。これはほかの wrapper のトークンと同じである。漏れた疑いがあれば、そのユーザーを `revoke` する。
-- wrapper の範囲を広げる変更(表に無い種類、admin のトークン、sudo の付与)は、新しい ADR で決める。(2027-01-01 に ADR-025 が、ほかの UN-SAFE は共通の wrapper の許可リストに足すとした。この wrapper には、要るときに種類 `confirm-run` を1つ足す。)
+- wrapper の範囲を広げる変更(表に無い種類、admin のトークン、sudo の付与)は、新しい ADR で決める。(2027-01-01 に ADR-025 が、ほかの UN-SAFE は共通の wrapper の許可リストに足すとした。この wrapper には、種類 `confirm-run` を1つ足す。)

@@ -69,7 +69,7 @@ ADR-021。operator-runtimeの専用wrapperが、テンプレート `UN-SAFE: Sem
 
 ## Operatorのwrapper用トークンを作るジョブ(2026-12-27)
 
-ADR-022。テンプレート `UN-SAFE: Semaphore operator token`(`playbooks/semaphore_operator_token.yml`)が、wrapper用の専用ユーザー(`task_runner`)とトークンを作り、作り直し、失効させる。種類の表(ユーザー名と置き場)はroleのdefaultsが持つ。今の種類は、ADR-021のwrapperが使う `semaphore-upgrade`、このジョブのwrapperが使う `operator-token`、ADR-023のwrapperが使う `monitoring-update` の3つで、置き場はOperatorのユーザーの `~/.semaphore/` である。
+ADR-022。テンプレート `UN-SAFE: Semaphore operator token`(`playbooks/semaphore_operator_token.yml`)が、wrapper用の専用ユーザー(`task_runner`)とトークンを作り、作り直し、失効させる。種類の表(ユーザー名と置き場)はroleのdefaultsが持つ。今の種類は、ADR-021のwrapperが使う `semaphore-upgrade`、このジョブのwrapperが使う `operator-token`、ADR-023のwrapperが使う `monitoring-update`、ADR-025の共通のwrapperが使う `confirm-run` の4つで、置き場はOperatorのユーザーの `~/.semaphore/` である。
 
 - 作るのはSemaphore CLI(`users token create`)で、admin用トークン(reconcileのもの)はユーザーとroleの確認と失効にだけ使う。
 - 失効は専用ユーザーの削除で行う。ユーザーを消すと、そのユーザーのトークンも効かなくなる(2026-12-27、ansyで確認)。
@@ -84,7 +84,7 @@ ADR-023。operator-runtimeの専用wrapperが、週次ジョブ、単製品の�
 
 ADR-025。上の節のwrapperが扱わないUN-SAFEとSANDBOXは、共通のwrapper 1つで、毎回確認画面を通して起動する。許可リストの正本はoperator-runtimeにある。許可リストの項目と要件は `docs/ai/reviews/operator_unsafe_run/2027-01-01_002_wrapper_requirements.md`。
 
-- トークンは、共通のwrapper用に1つ持つ。上の節の専用wrapperのトークンとも、確認画面を通さないwrapper(下の節)のトークンとも分ける。
+- トークンは、共通のwrapper用に1つ持つ。専用ユーザーの `task_runner` のもので、ADR-022のジョブで、種類 `confirm-run` として発行する。上の節の専用wrapperのトークンとも、確認画面を通さないwrapper(下の節)のトークンとも分ける。
 - **失効の単位が大きくなる。** このトークンを失効させると、共通のwrapperで流すものがすべて起動できなくなる。漏れたときに起動できる範囲は、上の節のトークンと変わらない。
 
 ## OperatorがSAFE / SEMI-SAFEのテンプレートを起動・再実行・停止するトークン(2026-12-22)

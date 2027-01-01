@@ -10,6 +10,9 @@ semaphore_operator_token_kinds:
   monitoring-update:
     username: monitoring-update-runner
     path: "/home/{{ semaphore_operator_token_owner }}/.semaphore/monitoring-update-token"
+  confirm-run:
+    username: confirm-run-runner
+    path: "/home/{{ semaphore_operator_token_owner }}/.semaphore/confirm-run-token"
 semaphore_operator_token_kind: "{{ '' if token_kind is not defined or token_kind is none else token_kind }}"
 semaphore_operator_token_action: "{{ 'ensure' if action is not defined or action is none or action == '' else action }}"
 # Shared weekly defaults reference these names internally.

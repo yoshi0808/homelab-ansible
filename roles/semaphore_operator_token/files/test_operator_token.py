@@ -229,6 +229,15 @@ class Lifecycle(unittest.TestCase):
 
 
 class LocalAnsible(unittest.TestCase):
+    def test_catalog_offers_every_token_kind(self):
+        kinds = yaml.safe_load((ROOT / 'roles/semaphore_operator_token/defaults/main.yml').read_text())['semaphore_operator_token_kinds']
+        catalog = yaml.safe_load((ROOT / 'roles/semaphore_templates/defaults/main.yml').read_text())['semaphore_templates_catalog']
+        entry, = [e for e in catalog if e['playbook'] == 'playbooks/semaphore_operator_token.yml']
+        survey, = [s for s in entry['survey_vars'] if s['name'] == 'token_kind']
+        self.assertEqual({v['value'] for v in survey['values']}, set(kinds))
+        for field in ('username', 'path'):
+            self.assertEqual(len({k[field] for k in kinds.values()}), len(kinds))
+
     def test_real_command_no_log_cleanup_and_unchanged_result(self):
         role = ROOT / 'roles/semaphore_operator_token'
         tasks = yaml.safe_load((role / 'tasks/main.yml').read_text())
@@ -287,7 +296,9 @@ class LocalAnsible(unittest.TestCase):
                     '(inputs.content | b64decode | from_json).kinds["semaphore-upgrade"].path == "/home/yoshi/.semaphore/semaphore-upgrade-token"',
                     '(inputs.content | b64decode | from_json).kinds["monitoring-update"].path == "/home/yoshi/.semaphore/monitoring-update-token"',
                     '(inputs.content | b64decode | from_json).kinds["monitoring-update"].username == "monitoring-update-runner"',
-                    '(inputs.content | b64decode | from_json).kinds | length == 3',
+                    '(inputs.content | b64decode | from_json).kinds["confirm-run"].path == "/home/yoshi/.semaphore/confirm-run-token"',
+                    '(inputs.content | b64decode | from_json).kinds["confirm-run"].username == "confirm-run-runner"',
+                    '(inputs.content | b64decode | from_json).kinds | length == 4',
                     '(inputs.content | b64decode | from_json).kind == ""',
                     '(inputs.content | b64decode | from_json).action == "ensure"',
                     '(inputs.content | b64decode | from_json).api_url == "https://ansy.internal:3000/api"',

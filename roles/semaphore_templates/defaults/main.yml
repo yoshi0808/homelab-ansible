@@ -448,6 +448,7 @@ semaphore_templates_catalog:
           - { name: operator-token, value: operator-token }
           - { name: semaphore-upgrade, value: semaphore-upgrade }
           - { name: monitoring-update, value: monitoring-update }
+          - { name: confirm-run, value: confirm-run }
       - name: action
         title: action
         type: enum
