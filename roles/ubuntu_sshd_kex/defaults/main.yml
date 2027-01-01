@@ -1,0 +1,21 @@
+---
+# 耐量子の方式(ハイブリッド)。先に書いた順に特別な意味は無い。選ばれるのは、
+# クライアントが並べた順で最初に合ったものである。
+ubuntu_sshd_kex_post_quantum:
+  - mlkem768x25519-sha256
+  - sntrup761x25519-sha512
+  - sntrup761x25519-sha512@openssh.com
+
+# 耐量子に未対応のクライアントのために残す方式。外すときは、ここを [] にして流し直す。
+# 外す条件: docs/ai/reviews/ubuntu_sshd_kex/2027-01-01_001_plan.md
+ubuntu_sshd_kex_classical:
+  - curve25519-sha256
+
+ubuntu_sshd_kex_rollback: false
+
+# 確定しないまま過ぎると、対象ホストが自分で元へ戻すまでの秒数。
+ubuntu_sshd_kex_restore_seconds: 300
+
+# sshd_configは最初に読んだ値が勝つので、cloud-initなどのファイルより前の名前にする。
+ubuntu_sshd_kex_dropin: /etc/ssh/sshd_config.d/01-homelab-kex.conf
+ubuntu_sshd_kex_state_dir: /var/lib/ubuntu-sshd-kex

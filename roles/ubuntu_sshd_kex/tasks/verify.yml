@@ -1,0 +1,29 @@
+---
+- name: Read the value in the files now
+  ansible.builtin.command:
+    argv: [sshd, -T]
+  check_mode: false
+  changed_when: false
+  register: ubuntu_sshd_kex_now_raw
+
+- name: Set what each client must get
+  ansible.builtin.set_fact:
+    ubuntu_sshd_kex_probes: >-
+      {{ ubuntu_sshd_kex_probes_rollback if ubuntu_sshd_kex_rollback | bool else ubuntu_sshd_kex_probes_apply }}
+  vars:
+    ubuntu_sshd_kex_now: >-
+      {{ (ubuntu_sshd_kex_now_raw.stdout_lines | select('match', 'kexalgorithms ') | first).split(' ')[1].split(',') }}
+
+- name: Negotiate each offered method from the controller
+  ansible.builtin.include_tasks: probe.yml
+  vars:
+    ubuntu_sshd_kex_probe_list: "{{ ubuntu_sshd_kex_probes }}"
+
+- name: Show what each client would get
+  ansible.builtin.debug:
+    msg: "{{ dict(ubuntu_sshd_kex_probes | map(attribute='offer') | zip(ubuntu_sshd_kex_chosen)) }}"
+
+- name: Require the expected method, or a refusal, for each offer
+  ansible.builtin.assert:
+    that: ubuntu_sshd_kex_chosen == ubuntu_sshd_kex_probes | map(attribute='expect') | list
+    fail_msg: The running sshd does not negotiate as required.

@@ -1,0 +1,30 @@
+---
+# tester-gate: check-mode-native -- 観測(今の設定、対応している方式、外からの鍵交換)は
+# --check でも本実行する。設定の配置・reload・復元は `not ansible_check_mode` で止める。
+#
+# 目的: sshdが受け付ける鍵交換(KexAlgorithms)を、耐量子の方式とcurve25519に絞る。
+# 対象: Ubuntuの1台。`-e target_host=<inventory hostname>` で明示する。Proxmoxは含めない。
+# 使い方と失敗したときの動き: roles/ubuntu_sshd_kex/README.md
+- name: Validate a single explicit Ubuntu target before connecting
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Require one inventory hostname, never a pattern or an implicit fleet
+      ansible.builtin.assert:
+        that:
+          - target_host is defined
+          - target_host | default('') in hostvars
+          - target_host | default('') in (['ansy', 'monnie', 'authy', 'quory'] + groups.get('sandbox_nodes', []))
+          - rollback_to is not defined
+        fail_msg: >-
+          Supply -e target_host=<one of ansy, monnie, authy, quory, sandbox>.
+          rollback_to is not supported; use -e rollback=true.
+
+- name: Restrict sshd key exchange with automatic restoration
+  hosts: "{{ target_host | default('__invalid_target__') }}"
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  roles:
+    - role: ubuntu_sshd_kex
+      ubuntu_sshd_kex_rollback: "{{ rollback | default(false) | bool }}"

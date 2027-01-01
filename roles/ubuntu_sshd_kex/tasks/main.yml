@@ -1,0 +1,96 @@
+---
+# Safety classification: see playbooks/ubuntu_sshd_kex.yml.
+- name: Validate role inputs
+  ansible.builtin.assert:
+    that:
+      - ansible_play_hosts_all | length == 1
+      - inventory_hostname in (['ansy', 'monnie', 'authy', 'quory'] + groups.get('sandbox_nodes', []))
+      - ubuntu_sshd_kex_post_quantum | length > 0
+      - (ubuntu_sshd_kex_post_quantum + ubuntu_sshd_kex_classical) | reject('match', '^[a-z0-9@.-]+$') | list | length == 0
+      - ubuntu_sshd_kex_restore_seconds | int >= 120
+      - ubuntu_sshd_kex_restore_seconds | int <= 3600
+    fail_msg: Invalid target, algorithm list, or restore timeout.
+
+- name: Set the value to enforce
+  ansible.builtin.set_fact:
+    ubuntu_sshd_kex_expected: "{{ (ubuntu_sshd_kex_post_quantum + ubuntu_sshd_kex_classical) | join(',') }}"
+
+- name: Read the operating system, current drop-in, and sshd values
+  ansible.builtin.command:
+    argv:
+      - /bin/bash
+      - -c
+      - |
+        set -euo pipefail
+        . /etc/os-release
+        echo "os $ID"
+        sshd -T | awk '$1 == "kexalgorithms" { print "effective " $2 }'
+        echo "supported $(ssh -Q kex | paste -sd,)"
+        if [ -e "$1" ]; then echo "dropin $(grep -v '^#' "$1" | paste -sd' ')"; else echo 'dropin -'; fi
+        if [ -e "$2/pending" ]; then echo 'pending yes'; else echo 'pending no'; fi
+      - observe
+      - "{{ ubuntu_sshd_kex_dropin }}"
+      - "{{ ubuntu_sshd_kex_state_dir }}"
+  check_mode: false
+  changed_when: false
+  register: ubuntu_sshd_kex_observed_raw
+
+- name: Read key exchange methods known to the controller
+  ansible.builtin.command:
+    argv: [ssh, -Q, kex]
+  delegate_to: localhost
+  become: false
+  check_mode: false
+  changed_when: false
+  register: ubuntu_sshd_kex_controller
+
+- name: Parse observations
+  ansible.builtin.set_fact:
+    ubuntu_sshd_kex_before: >-
+      {{ dict(ubuntu_sshd_kex_observed_raw.stdout_lines | map('split', ' ', 1) | list) }}
+
+- name: Require Ubuntu and support for every method on both ends
+  ansible.builtin.assert:
+    that:
+      - ubuntu_sshd_kex_before.os == 'ubuntu'
+      - ubuntu_sshd_kex_before.effective | length > 0
+      - (ubuntu_sshd_kex_expected.split(',')) | difference(ubuntu_sshd_kex_before.supported.split(',')) | length == 0
+      - (ubuntu_sshd_kex_expected.split(',')) | difference(ubuntu_sshd_kex_controller.stdout_lines) | length == 0
+    fail_msg: Not Ubuntu, or a method is unknown to the target or the controller. Nothing was changed.
+
+# A daemon that was not reloaded still accepts P-256 although its files are right.
+- name: Ask the running sshd for P-256 from a new connection
+  ansible.builtin.include_tasks: probe.yml
+  vars:
+    ubuntu_sshd_kex_probe_list: [{offer: ecdh-sha2-nistp256}]
+
+- name: Decide whether anything has to change
+  ansible.builtin.set_fact:
+    ubuntu_sshd_kex_needed: >-
+      {{ ubuntu_sshd_kex_before.pending == 'yes'
+         or (ubuntu_sshd_kex_rollback | bool and (ubuntu_sshd_kex_before.dropin != '-'
+             or (ubuntu_sshd_kex_chosen[0] == 'refused'
+                 and 'ecdh-sha2-nistp256' in ubuntu_sshd_kex_before.effective.split(','))))
+         or (not ubuntu_sshd_kex_rollback | bool and (
+             ubuntu_sshd_kex_before.dropin != 'KexAlgorithms ' + ubuntu_sshd_kex_expected
+             or ubuntu_sshd_kex_before.effective != ubuntu_sshd_kex_expected
+             or ubuntu_sshd_kex_chosen[0] != 'refused')) }}
+
+- name: Show the current value and the plan
+  ansible.builtin.debug:
+    msg:
+      operation: "{{ 'rollback' if ubuntu_sshd_kex_rollback | bool else 'apply' }}"
+      current: "{{ ubuntu_sshd_kex_before.effective }}"
+      wanted: "{{ 'remove the drop-in' if ubuntu_sshd_kex_rollback | bool else ubuntu_sshd_kex_expected }}"
+      unfinished_change: "{{ ubuntu_sshd_kex_before.pending }}"
+      change_needed: "{{ ubuntu_sshd_kex_needed | bool }}"
+
+- name: Change sshd and commit only after new connections work
+  ansible.builtin.include_tasks: transaction.yml
+  when:
+    - ubuntu_sshd_kex_needed | bool
+    - not ansible_check_mode
+
+- name: Verify an unchanged host from new connections
+  ansible.builtin.include_tasks: verify.yml
+  when: not ubuntu_sshd_kex_needed | bool

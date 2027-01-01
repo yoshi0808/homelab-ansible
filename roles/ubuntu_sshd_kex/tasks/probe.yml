@@ -1,0 +1,57 @@
+---
+# 鍵交換だけを見る。ログインはせず、鍵もパスワードも送らない。
+# 入力: ubuntu_sshd_kex_probe_list(offer の一覧)。出力: ubuntu_sshd_kex_chosen
+- name: Negotiate key exchange over new connections without logging in
+  ansible.builtin.command:
+    argv:
+      - ssh
+      - -F
+      - /dev/null
+      - -v
+      - -n
+      - -T
+      - -o
+      - BatchMode=yes
+      - -o
+      - ControlPath=none
+      - -o
+      - ConnectTimeout=10
+      - -o
+      - StrictHostKeyChecking=no
+      - -o
+      - UserKnownHostsFile=/dev/null
+      - -o
+      - GlobalKnownHostsFile=/dev/null
+      - -o
+      - PubkeyAuthentication=no
+      - -o
+      - PreferredAuthentications=none
+      - -o
+      - "KexAlgorithms={{ item.offer }}"
+      - -p
+      - "{{ ansible_port | default(22) }}"
+      - -l
+      - "{{ ansible_user | default('root') }}"
+      - "{{ ansible_host | default(inventory_hostname) }}"
+      - 'true'
+  environment:
+    LC_ALL: C
+  loop: "{{ ubuntu_sshd_kex_probe_list }}"
+  loop_control:
+    label: "{{ item.offer }}"
+  delegate_to: localhost
+  become: false
+  check_mode: false
+  changed_when: false
+  failed_when: "'kex: algorithm: ' not in ubuntu_sshd_kex_probe_raw.stderr"
+  register: ubuntu_sshd_kex_probe_raw
+  retries: 3
+  delay: 2
+  until: "'kex: algorithm: ' in ubuntu_sshd_kex_probe_raw.stderr"
+
+- name: Record the chosen methods
+  ansible.builtin.set_fact:
+    ubuntu_sshd_kex_chosen: >-
+      {{ ubuntu_sshd_kex_probe_raw.results | map(attribute='stderr')
+         | map('regex_search', 'kex: algorithm: [^\r\n]+') | map('regex_replace', '^kex: algorithm: ', '')
+         | map('replace', '(no match)', 'refused') | list }}

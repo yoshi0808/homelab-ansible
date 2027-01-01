@@ -1,0 +1,16 @@
+---
+# 外から出す方式と、選ばれるべき方式。refused は断られることを表す。
+# 1つ目は、P-256を先に並べるクライアントでも耐量子の方式になることを見る。
+ubuntu_sshd_kex_probes_apply: >-
+  {{ [{'offer': 'ecdh-sha2-nistp256,' + ubuntu_sshd_kex_post_quantum | join(','),
+       'expect': ubuntu_sshd_kex_post_quantum[0]},
+      {'offer': 'curve25519-sha256',
+       'expect': 'curve25519-sha256' if 'curve25519-sha256' in ubuntu_sshd_kex_classical else 'refused'},
+      {'offer': 'ecdh-sha2-nistp256', 'expect': 'refused'},
+      {'offer': 'diffie-hellman-group16-sha512,diffie-hellman-group14-sha256', 'expect': 'refused'}] }}
+# 戻したあとは、残った設定(標準か、ほかのファイルの値)のとおりに動くことを見る。
+ubuntu_sshd_kex_probes_rollback: >-
+  {{ [{'offer': ubuntu_sshd_kex_post_quantum | join(','),
+       'expect': ubuntu_sshd_kex_post_quantum | select('in', ubuntu_sshd_kex_now) | first | default('refused')},
+      {'offer': 'ecdh-sha2-nistp256',
+       'expect': 'ecdh-sha2-nistp256' if 'ecdh-sha2-nistp256' in ubuntu_sshd_kex_now else 'refused'}] }}
