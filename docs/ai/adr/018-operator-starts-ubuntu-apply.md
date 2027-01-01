@@ -37,4 +37,4 @@ Yoshinobuの決定(2026-12-12)により、Ubuntu月次applyはYoshinobuの承認
 - inspectのあと、Yoshinobuは結果を読んで承認するだけでよくなる。承認は1台ごとに1回である。
 - quoryをapplyしてreboot要になると、jobの終了の約60秒後にOperatorのセッションも切れる。Operatorはquoryを最後にし、再起動後の確認は人が行う。
 - 専用トークンが漏れると、project内の任意のテンプレートを起動できる(Semaphoreのroleはテンプレート単位に絞れない)。トークンはyoshiの0600ファイルに置き、Operatorの権限設定のdenyで読めないようにする。漏れた疑いがあれば、このユーザーのトークンだけを失効させる。
-- wrapperの範囲を広げる変更(別のテンプレート、複数台の一括起動)は、新しいADRで決める。
+- wrapperの範囲を広げる変更(別のテンプレート、複数台の一括起動)は、新しいADRで決める。(2027-01-01にADR-025が、ほかのUN-SAFEは共通のwrapperの許可リストに足すとした。このwrapperの範囲は変わらない。)

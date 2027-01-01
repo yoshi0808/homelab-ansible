@@ -46,8 +46,8 @@
 #
 # **class は、quory の Operator が承認なしで押してよいかの境界でもある**
 # (ADR-020、execution_boundary_policy.md EXEC-060)。SAFE / SEMI-SAFE は
-# Operator が承認なしで起動・再実行・停止する。UN-SAFE は ADR で足したもの
-# だけを承認つきで起動する。
+# Operator が承認なしで起動・再実行・停止する。UN-SAFE は、
+# Yoshinobu の確認画面での承認のあとで Operator が起動する(ADR-025)。
 #
 # 新しいplaybookを足す人へ: テンプレートを足すとき、class を変えるときは、
 # **毎回 Yoshinobu に分類を伺う**(EXEC-062)。AI は案を出して待ち、自分で

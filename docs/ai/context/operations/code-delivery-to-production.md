@@ -53,7 +53,7 @@ Semaphore schedule / systemd timer が実行
 | 7 | 起動されなかった場合、翌日の日次ドリフト検査がSlackへ「食い違い + 直し方」を出す(§2) | 自動 |
 | 8 | 直すまで毎朝再通知される(エッジ抑止が無い) | 自動 |
 
-**人の判断が要るのは3だけである。** 3は会話上の明示承認で表す。6はquoryのOperatorが、テンプレートのclassに従って起動する(`docs/ai/policies/execution_boundary_policy.md` EXEC-060、ADR-020)。SAFE / SEMI-SAFEなら承認なしで、UN-SAFEはADRで足したものだけを確認画面の承認のあとで起動する。Operatorが扱わないテンプレートは、Yoshinobuが押す。コマンドを組み立てる作業は残っていない — 状態を変えない確認はAIがdispatch経由で行い、本番への適用はSemaphoreのテンプレートが担う。
+**人の判断が要るのは3だけである。** 3は会話上の明示承認で表す。6はquoryのOperatorが、テンプレートのclassに従って起動する(`docs/ai/policies/execution_boundary_policy.md` EXEC-060、ADR-020)。SAFE / SEMI-SAFEなら承認なしで、UN-SAFEは確認画面での承認のあとで起動する(ADR-025)。コマンドを組み立てる作業は残っていない — 状態を変えない確認はAIがdispatch経由で行い、本番への適用はSemaphoreのテンプレートが担う。
 
 **3は自動化しない。** そこが人間のゲートそのものである(`docs/ai/core.md`「人間の権限と安全境界」)。**6の起動はquoryの中に閉じる。** 2026-08-04に、配備をansy側から起動できるようにする案を検討して**却下した** — ansyに本番へのroot適用を発火する能力を与えることになり、能力の不在で作った境界が消えるため。起動の手段(wrapperとトークン)はquoryのOperatorだけが持ち、ansyは持たない。
 

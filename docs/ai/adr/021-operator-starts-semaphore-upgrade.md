@@ -40,4 +40,4 @@ Yoshinobu の決定(2026-12-27)により、Semaphore の週次版上げと手動
 - 版上げと手動ロールバックは、Yoshinobu が確認画面で承認するだけでよくなる。
 - quory を上げる job では quory の Semaphore が再起動する。job の結果は detached の処理が最後に通知し、Operator は通知と `homelab-semaphore-query` で結果を確かめる。
 - 専用トークンが漏れると、project 内の任意のテンプレートを起動できる(Semaphore の role はテンプレート単位に絞れない。ADR-018 / 019 / 020 と同じ)。漏れた疑いがあれば、このユーザーのトークンだけを失効させる。
-- wrapper の範囲を広げる変更(手動の版上げ、別のテンプレート、sudo の付与)は、新しい ADR で決める。
+- wrapper の範囲を広げる変更(手動の版上げ、別のテンプレート、sudo の付与)は、新しい ADR で決める。(2027-01-01 に ADR-025 が、ほかの UN-SAFE は共通の wrapper の許可リストに足すとした。この wrapper の範囲は変わらない。)

@@ -174,7 +174,7 @@ VM rebootとHA failoverはpush経路にwrapperを置かないことで到達不�
 manual layerはprobeの現在状態を発火条件にせず、人間の判断責任で直接起動できる。ただしtarget allowlist、tag再検証、VM存在確認、HA登録確認を迂回してはならない。
 
 <!-- AR-106 -->
-manual layerのテンプレート(Recovery系のManual)は、quoryのOperatorが起動・再実行・停止する対象に含めない(`execution_boundary_policy.md` EXEC-060、ADR-020)。人がSemaphoreで起動する経路は変えない。
+manual layerのテンプレート(Recovery系のManual)は、quoryのOperatorが、確認画面でのYoshinobuの承認のあとで起動する(`execution_boundary_policy.md` EXEC-060、ADR-025)。使うかどうかを判断するのは人間であり、Operatorは自分の判断で起動しない。Operatorが使えない障害のときのために、人がSemaphoreで起動する経路を残す。
 
 <!-- AR-094 -->
 pushでservice restartが効かなければ、CodexからVM reboot / HA failoverへ進まず人間へescalateする。後段はping無応答条件を独立して満たしたpullか、人間判断のmanual layerだけが実行できる。
@@ -395,3 +395,4 @@ Codex wrapperはsudo、setuid、file capabilityによる権限昇格を前提に
 | 2026-12-20 | AR-084・AR-085を実装に合わせ、経路ごとに書き分けた。reportとSlack通知を行うのはpull経路のladder各段で、pull経路のladder以外の分岐は通知だけ、push経路は`dispatch.log`とSSHの標準出力だけを残す(Yoshinobu決定)。案件記録: `docs/ai/reviews/policy_audit_small_bundle/` |
 | 2026-12-21 | AR-105を新設し、recovery-execのCodexのモデルを固定せず、一時的な切り替えは`recovery_exec_setup.yml`のsurveyだけで行うと定めた(Yoshinobu決定)。既存AR番号の改訂・退番はない。案件記録: `docs/ai/reviews/codex_model_override/` |
 | 2026-12-22 | AR-106を新設し、manual layerのテンプレートをquoryのOperatorの起動・再実行・停止の対象に含めないと定めた(Yoshinobu決定、ADR-020)。既存AR番号の改訂・退番はない |
+| 2027-01-01 | AR-106を改め、manual layerのテンプレートを、Yoshinobuの承認のあとでquoryのOperatorが起動できるようにした(Yoshinobu決定、ADR-025)。起動の判断が人間にあることと、人が直接起動する経路は変えていない。AR番号の新設・退番はない |

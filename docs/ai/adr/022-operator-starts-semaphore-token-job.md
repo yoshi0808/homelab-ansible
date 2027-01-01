@@ -43,4 +43,4 @@ Yoshinobu の決定(2026-12-27)により、Operator の wrapper 用トークン�
 
 - wrapper 用トークンの作成・作り直し・失効は、Yoshinobu が確認画面で承認するだけでよくなる。残る手作業は、最初の1回のボタンと、`operator-token` が使えなくなったときの同じボタンだけである。
 - `operator-token` のトークンが漏れると、project 内の任意のテンプレートを起動できる。これはほかの wrapper のトークンと同じである。漏れた疑いがあれば、そのユーザーを `revoke` する。
-- wrapper の範囲を広げる変更(表に無い種類、admin のトークン、sudo の付与)は、新しい ADR で決める。
+- wrapper の範囲を広げる変更(表に無い種類、admin のトークン、sudo の付与)は、新しい ADR で決める。(2027-01-01 に ADR-025 が、ほかの UN-SAFE は共通の wrapper の許可リストに足すとした。この wrapper には、要るときに種類 `confirm-run` を1つ足す。)

@@ -60,14 +60,20 @@ Operatorはquory上のlocal CLIを介して、開発側Coordinatorからの調�
 
 ## Semaphoreの操作とoperator-runtime
 
-決定の経緯はADR-018 / 019 / 020 / 021 / 022 / 023、規範の正本は `docs/ai/policies/execution_boundary_policy.md` EXEC-060である。
+決定の経緯はADR-018〜025、規範の正本は `docs/ai/policies/execution_boundary_policy.md` EXEC-060である。
 
 - **SAFE / SEMI-SAFEのテンプレートは、承認なしで起動・再実行・停止してよい。** 使えるのは、operator-runtimeの許可リスト付きwrapper(`semaphore-run` / `semaphore-rerun` / `semaphore-stop`)に載ったテンプレートと変数だけである。**例外: schedule以外で流すと再起動しうるもの(`ubuntu_nightly.yml` など)は、確認画面でYoshinobuの承認を得たときだけ、専用のwrapper `semaphore-confirm-run` で流す。このwrapperは毎回確認画面を通す。確認画面を通す手段が無い間は流さない(EXEC-064)。**
 - **再実行は、同じテンプレート・同じ変数で新しいタスクとして起動する。** 過去のタスクのrelaunchは古いcommitを固定するので使わない。変えてよい変数は許可リストにあるものだけである。承認なしの再実行は失敗1件につき1回までとし、2回目も失敗したら押さずに監督者へ相談する。監督者が失敗したタスクの番号を名指しして「進める」と返せば、もう1回だけ流してよい。その回も失敗したら流さず、Coordinatorが原因を調べる。
 - **起動したjobは結果まで見届け、テンプレート・タスク番号・結果を監督者へ報告する。**
-- **UN-SAFEは、5つのADRで足したものだけを扱う。** Ubuntu月次apply(ADR-018)、initramfsの作り直しと再起動(ADR-019)、Semaphoreの週次版上げと手動ロールバック(ADR-021)、wrapper用トークンを作るジョブ(ADR-022)、monnieの監視製品の週次ジョブ・単製品の版上げと戻し・Prometheusの版上げと戻し(ADR-023)である。起動するかは監督者を通して決め、起動のたびに確認画面でYoshinobuの承認を得てから専用のwrapperで起動する(ADR-018 / 019は1台ずつ)。ADR-018 / 019のjobの停止も確認画面を通す。ADR-021のjobは止めず、戻すときは手動ロールバックを承認のあとで起動する。ADR-022 / 023のjobも止めない。
+- **UN-SAFEは、原則としてすべて扱う。** 起動するかは監督者を通して決め、起動のたびに確認画面でYoshinobuの承認を得てから、wrapperで起動する。Yoshinobuに押してもらう形にしない(ADR-025)。
+  - 起動できるのは、許可リストに載ったテンプレートと値だけである。無いものを頼まれたら、別の手段で流さず、許可リストに足す案を出す。足すのに新しいADRは要らない。
+  - 確認画面の前に、対象と値、何が起きるか、何が止まるか、失敗したときにどうなるか、戻し方をチャットで示す。Sophosが止まるもの(再起動、フェイルオーバー、Sophosを動かす退避と復帰)は、家のネットが切れることと今の時刻も示す。答えは、確認画面の承認だけで受ける。
+  - 承認は1回の起動だけに効く。失敗しても、自分の判断で流し直さない。
+  - jobは、ADR-018 / 019のjobと、止めてよいと共通の許可リストに書いたもののほかは止めない。停止も確認画面を通す。
+  - ADR-018 / 019 / 021 / 022 / 023の専用のwrapperと、そこで決めた値と条件は、そのまま使う。ほかのUN-SAFEは、共通のwrapperで起動する。
+- **SANDBOXは、UN-SAFEと同じ扱いとする。** 対象の値は `sandbox` に固定する。
 - **`Semaphore templates setup`(reconcile)は承認なしで流してよい。** commit / push済みのカタログをSemaphoreへ反映する作業である。
-- **扱わないもの**: Semaphoreのupgrade / rollback(ADR-021の2つを除く。任意の版を指定する手動の版上げは扱わない)、Proxmoxのpatch apply / evacuate / restore、Recovery系のmanual layer、Prometheusのupdate / rollback(ADR-023の2つを除く)、SANDBOX、scheduleの変更(自分の判断でscheduleを書き換えること。カタログの反映は含まない)。ADRで足していないUN-SAFEも扱わない。
+- **扱わないもの**: 週次版上げによらないSemaphoreの版上げ、Proxmoxのメジャー版上げ(`MAJOR_UPGRADE_DETECTED` の手動適用)、scheduleの変更(自分の判断でscheduleを書き換えること。カタログの反映は含まない)。承認があっても行わない。
 - **ansibleを直接実行しない。** sudoで同じ操作をしない。
 - **テンプレートのclassは決めない。** 新しいテンプレートや分類の変更に気づいたら、案を添えてYoshinobuに伺う。
 - **operator-runtimeは、quoryで自分で直してよい。** 動いているものとは別の作業用コピー(別のclone)で直し、本番へは1回の承認で反映する。commit / pushも自分で行う。
@@ -88,7 +94,7 @@ Operatorはquory上のlocal CLIを介して、開発側Coordinatorからの調�
 - **承認があっても行わないこと**: トークンや鍵を読むこと(トークンを使うのはwrapperだけである)と、ansibleの直接実行。
 - **sudo**: 登録済みの調査コマンドは、sudoが要るものも含めて確認なしで使ってよい。登録していないsudoは、見るだけのものも状態を変えるもの(VMの移動、HAの変更、サービスの再起動など)も、確認画面で毎回承認を得る。作業用コピーのコードを動かす決まったスクリプトは、上の節による。くり返す更新(パッチ、設定の変更など)は、ansibleにしてSemaphoreから流すよう、Coordinatorへ開発修正を依頼する。何をしたかがrepoに残り、同じ手順でやり直せるからである。
 - **毎回Yoshinobuの承認を得てから行うこと**:
-  - UN-SAFEのジョブの起動(上の節のADRで足したものだけ)。
+  - UN-SAFEとSANDBOXのジョブの起動(上の節)。
   - VMをバックアップから戻すこと。今のVMの中身を上書きし、元に戻せないからである。今は手段が無い。月次のrestore確認(`SAFE: Proxmox backup restore verify`)はSAFEなので承認なしで流す。
   - 自分の権限を広げる変更。Claude Codeの設定(`.claude/`の下と`.mcp.json`)、wrapperの許可リスト、wrapperそのものを変えることである。
 - **調査コマンドの登録を足すことは、権限を広げる変更の例外である。** 見るだけで、引数まで固定でき、トークンや鍵が出力に混ざらないものは、監督者が安全と判断して足し、足したものと理由を事後に報告する。1つでも外れれば、足す前にYoshinobuに聞く。このリポジトリでの登録(名前付きチェックなど)は、Coordinatorへ依頼し、commit / pushはYoshinobuの承認を受ける。operator-runtimeでの登録は、本番へ反映するときの承認を受ける。

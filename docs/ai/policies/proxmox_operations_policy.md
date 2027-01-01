@@ -410,7 +410,7 @@ control nodeがtarget node上にあり継続不能なら次nodeへ進まない�
 AI分類結果は最終判断の入力に限る。AIに`apt-get dist-upgrade`、`BLOCKED`解除、patch適用判断をさせない。
 
 <!-- SB-073 -->
-AIにupgrade、reboot、Proxmox host上の直接実行、Proxmox設定変更、`BLOCKED` / `MAJOR_UPGRADE_DETECTED`解除、Policyに反するStatus上書き、pve1 / pve2へのapply判断、apply timer有効化をさせない。
+AIにupgrade、reboot、Proxmox host上の直接実行、Proxmox設定変更、`BLOCKED` / `MAJOR_UPGRADE_DETECTED`解除、Policyに反するStatus上書き、pve1 / pve2へのapply判断、apply timer有効化をさせない。YoshinobuがOperatorの確認画面で承認したUN-SAFEのジョブを、Operatorが起動することは、これに当たらない(`execution_boundary_policy.md` EXEC-060、ADR-025)。判断はYoshinobuが行い、`MAJOR_UPGRADE_DETECTED`の手動適用は起動の対象に含めない。
 
 <!-- SB-075 -->
 分類CLIはansy、quory、macOSだけで実行する。pve1、pve2、authy、Sophos Firewall VMでは実行・導入せず、Proxmox patch apply中に導入・更新しない。
@@ -430,6 +430,7 @@ Sophos Firewall VMのHA relocateはstop → migrate → startであり、VM再�
 
 | 日付 | 変更 |
 |---|---|
+| 2027-01-01 | SB-073に、Yoshinobuが確認画面で承認したUN-SAFEのジョブをOperatorが起動することは、AIにさせないことに当たらないと書いた(ADR-025)。`MAJOR_UPGRADE_DETECTED`の手動適用は含めない。許可・停止条件とSB番号は変えていない |
 | 2026-12-20 | SB-035・SB-040・SB-060・SB-070を実装に合わせ、`BLOCKED`で自動apply timerを止めないこと(その回は適用せず失敗として通知し、次回のdry-runで再評価する)と、`BLOCKED`の通知項目(適用禁止・両node未適用・理由)を定めた。SB-026に停止事象としてHA guestの退避待ちのtimeoutを加え、SB-091の強制停止を退避の各段が成功した後の残りに限った(migration失敗等はSB-026の停止)。いずれも2026-09-27の合意(実装せずPolicyを実態へ合わせる)をYoshinobuが2026-12-20に確認したもの。案件記録: `docs/ai/reviews/proxmox_audit_remainder/` |
 | 2026-12-20 | SB-025の判定の並びで、置換先のない重要removeの`BLOCKED`を`MAJOR_UPGRADE_DETECTED`より前に置いた(2026-09-26 Yoshinobu承認済みの実装の順序。MAJORを先にすると確認文字列で手動適用でき、SB-062が破れる)。SB-041の閾値の記述に、2026-09-20に承認されたweekly fullの見送り判定(退避の前にapply段の閾値で見込みを判定する)を書き足した |
 | 2026-11-28 | SB-100を新設し、週次パッチの古いkernel削除をSB-004(無人のremoveを自動適用しない)の例外として許可した(Yoshinobu承認、`docs/ai/reviews/proxmox_old_kernel_cleanup/`)。対象はkernel更新で再起動しpost-healthcheckが`OK`のnodeに限り、`proxmox-boot-tool`が起動用に選んだ版と実行中の版を残す。他の許可・禁止・停止条件は変更していない |

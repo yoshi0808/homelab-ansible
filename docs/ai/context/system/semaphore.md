@@ -51,7 +51,7 @@ quory 側の鍵を、ansy と同じ判断で消してはならない義務の正
 
 ## OperatorがUbuntu月次applyを起動するトークン(2026-12-12)
 
-**quoryのOperatorは、Ubuntu月次applyを1台分だけ起動するwrapperからjobを起動する**(ADR-018、`ubuntu_vm_patch_policy.md` UV-095)。Operatorが起動できるほかのjobは、下の節(ADR-019 / 020 / 021 / 022 / 023)にある。wrapperと手順の正本はquory側のoperator-runtimeにある。
+**quoryのOperatorは、Ubuntu月次applyを1台分だけ起動するwrapperからjobを起動する**(ADR-018、`ubuntu_vm_patch_policy.md` UV-095)。Operatorが起動できるほかのjobは、下の節(ADR-019〜023、025)にある。wrapperと手順の正本はquory側のoperator-runtimeにある。
 
 - トークンは専用のSemaphoreユーザー `semaphore-ubuntu-apply` のもので、project `homelab-ansible` でのroleは `task_runner`(jobを起動できる最小のrole)。読み取り用のguestトークン(上の節、Operatorの`~/.semaphore/api`)とは別に発行し、別に失効できる。
 - **Semaphoreのroleはテンプレート単位に絞れない。** 起動できる範囲を1テンプレート・1台に絞っているのはwrapperであり、トークンそのものはproject内の任意のテンプレートを起動できる。トークンをほかの用途へ流用しない。
@@ -79,6 +79,13 @@ ADR-022。テンプレート `UN-SAFE: Semaphore operator token`(`playbooks/sema
 ## Operatorがmonnieの監視製品の版上げと週次ジョブを起動するトークン(2026-12-28)
 
 ADR-023。operator-runtimeの専用wrapperが、週次ジョブ、単製品の版上げと戻し、Prometheusの版上げと戻しの5つのテンプレートだけを、決まった値で起動する。トークンは専用ユーザーの `task_runner` のもので、ADR-022のジョブで、種類 `monitoring-update` として発行する。トークンはほかのwrapper用のトークンとも、guestトークンとも別に失効する。roleがテンプレート単位に絞れないこと、ほかの用途へ流用しないことは上の節と同じ。
+
+## OperatorがほかのUN-SAFEを起動する共通のwrapperとトークン(2027-01-01、まだ無い)
+
+ADR-025。上の節のwrapperが扱わないUN-SAFEとSANDBOXは、共通のwrapper 1つで、毎回確認画面を通して起動する。許可リストの正本はoperator-runtimeにある。許可リストの項目と要件は `docs/ai/reviews/operator_unsafe_run/2027-01-01_002_wrapper_requirements.md`。
+
+- トークンは、共通のwrapper用に1つ持つ。上の節の専用wrapperのトークンとも、確認画面を通さないwrapper(下の節)のトークンとも分ける。
+- **失効の単位が大きくなる。** このトークンを失効させると、共通のwrapperで流すものがすべて起動できなくなる。漏れたときに起動できる範囲は、上の節のトークンと変わらない。
 
 ## OperatorがSAFE / SEMI-SAFEのテンプレートを起動・再実行・停止するトークン(2026-12-22)
 

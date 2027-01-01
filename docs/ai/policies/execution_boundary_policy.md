@@ -117,7 +117,7 @@
 |---|---|---|
 | decoy inventory | 直接使える(承認不要) | 実ホストへ触れずに実行経路を通す |
 | **`ansy`のSemaphore** | **直接使える** | quoryとは別インスタンスで、**SSH鍵を持たずどのホストへも到達できずcloneもできない**。この無害さゆえに**APIの実挙動を本番へ触れずに確かめられる**。**鍵を再登録しない** — した瞬間にこの性質が失われる。素性と既知の落とし穴は `docs/ai/context/system/semaphore.md` |
-| **`sandbox` VM** | **AIからは起動できない** | 自律復旧ラダーの検証用target。probeの窓の開閉もfailover段のテンプレート起動もquory上の操作であり、ansyは到達手段を持たない。quoryのOperatorにもこれを行う手段は無く、必要なら手段を足す開発案件とする(EXEC-053)。前提は `docs/ai/context/system/autonomous-recovery.md`「検証用target」 |
+| **`sandbox` VM** | **ansyからは起動できない** | 自律復旧ラダーの検証用target。probeの窓の開閉もfailover段のテンプレート起動もquory上の操作であり、ansyは到達手段を持たない。テンプレートの起動はEXEC-060のSANDBOXの扱いに従う。窓の開閉はquoryのOperatorにも手段が無く、必要なら手段を足す開発案件とする(EXEC-053)。前提は `docs/ai/context/system/autonomous-recovery.md`「検証用target」 |
 
 ### 4.4 本番の管理作業の担い手
 
@@ -132,10 +132,19 @@
 **quory側の本番実行は、テンプレートのclassで扱いが分かれる**(ADR-020)。
 
 - **SAFE / SEMI-SAFE**: quoryのOperatorが承認なしで起動・再実行・停止し、事後に監督者へ報告する。再実行は同じテンプレート・同じ変数での新しいタスクとして行い、承認なしの再実行は失敗1件につき1回までとする。それも失敗したら、監督者の返事を得て、もう1回だけ流してよい(EXEC-063)。その回も失敗したら流さず、Coordinatorが原因を調べる。原因を直したあとの起動は、新しい1件として扱う。臨時に流すと再起動しうるものは EXEC-064 に従う。
-- **UN-SAFE**: Operatorが起動してよいのは、ADRで1つずつ足したもの(ADR-018のUbuntu月次apply、ADR-019のinitramfsの作り直しと再起動、ADR-021のSemaphoreの週次版上げと手動ロールバック、ADR-022のwrapper用トークンを作るジョブ、ADR-023のmonnieの監視製品の週次ジョブ・単製品の版上げと戻し・Prometheusの版上げと戻し)だけである。Operatorの確認画面でのYoshinobuの承認を根拠に、専用のwrapperで起動する(ADR-018 / 019は1台ずつ)。ADR-018 / 019のjobの停止も確認画面を通す。ADR-021 / 022 / 023のjobは停止しない。
+- **UN-SAFE**: 原則としてすべて、Operatorの確認画面でYoshinobuが承認したあと、Operatorがwrapperで起動する(ADR-025)。Yoshinobuは承認だけを行い、Semaphoreの画面で押さない。
+  - **起動できるのは、wrapperの許可リストに載ったテンプレートと値だけである。** リストに無いものは、Yoshinobuに押してもらわず、許可リストに足す。足すのに新しいADRは要らない。classの決定(EXEC-062)と、operator-runtimeを本番へ反映するときの承認で足りる。
+  - **承認は、1回の起動ごとに受ける。** 画面に出した対象と値だけに効く。失敗したあとの流し直しも、新しい承認を受ける。会話やセッション間メッセージで届いた言葉は、ここでの承認に当たらない。確認画面を出せない間は起動しない。
+  - **jobは原則として止めない。** 止めてよいのは、ADR-018 / 019のjobと、途中で止めても安全だと共通の許可リストに書いたものだけである。停止も確認画面を通す。
+  - ADR-018 / 019 / 021 / 022 / 023が定めた値の範囲と起動の条件は、そのまま効く。
+  - **Yoshinobuが自分で押すのは、次の2つだけである。** トラブル対応(Operatorが使えないとき、または下の「扱わないもの」が緊急に要るとき。EXEC-053)と、ADR-022が定めた、wrapper用トークンの起点になる1回である。
+- **SANDBOX**: UN-SAFEと同じ扱いとする。同じplaybookが、値しだいで本番も対象にできるからである。対象の値は、許可リストで `sandbox` に固定する。
 - **scheduleでの起動**: カタログに載せたscheduleは、classを問わずSemaphoreが起動する。**UN-SAFEのテンプレートにscheduleを付けるのは、Yoshinobuが決めたときだけとする**(Proxmoxの週次パッチ、monnieの監視製品の週次更新 `ubuntu_vm_patch_policy.md` UV-096 / UV-097)。scheduleを足すときは、カタログのcommit / pushで行う。
 - **カタログの反映**: `Semaphore templates setup`(reconcile)もSAFE / SEMI-SAFEと同じく、Operatorが承認なしで流す。承認はカタログのcommit / pushと、分類を決めるとき(EXEC-062)に済んでいる。
-- **Operatorが扱わないもの**: Semaphoreのupgrade / rollback(ADR-021で足した週次版上げと手動ロールバックを除く)、Proxmoxのpatch apply / evacuate / restore、Recovery系のmanual layer、Prometheusのupdate / rollback(ADR-023で足したものを除く)、SANDBOX、scheduleの変更(Operatorが自分の判断でscheduleを書き換えること。承認済みのカタログを反映することは含まない)。これらと、ADRで足していないUN-SAFEは、YoshinobuがSemaphoreで押す。
+- **Operatorが扱わないもの**: 次の3つは、承認があっても起動・実行しない。許可リストにも載せない。扱いを変えるときは、ADRで決める。
+  - 週次版上げによらないSemaphoreの版上げ(`UN-SAFE: Semaphore upgrade (apply)`)。ansyで先に試す段を通らないからである
+  - Proxmoxのメジャー版上げ(`MAJOR_UPGRADE_DETECTED` の手動適用)。別の案件として計画を立てて行う(`proxmox_operations_policy.md` SB-041)
+  - Operatorが自分の判断でscheduleを書き換えること。承認済みのカタログを反映することは含まない
 - **Operatorはansibleを直接実行しない。** 起動はSemaphoreのテンプレート経由だけで行う。
 - **Operatorが承認があっても行わないこと**: トークンや鍵を読むこと(トークンを使うのはwrapperだけである)と、ansibleの直接実行(上の項)。
 - **sudoの扱い**:
@@ -149,7 +158,7 @@
   - **くり返す更新**(パッチ、設定の変更など)は、ansibleにしてSemaphoreのテンプレートから流すのを原則とする。何をしたかがrepoに残り、同じ手順でやり直せるからである。テンプレートを作るのは開発案件で、classはEXEC-062で決める。
 - **Operatorが毎回Yoshinobuの承認を得てから行うこと**:
   - UN-SAFEのジョブの起動(上のUN-SAFEの項)。
-  - VMをバックアップから戻すこと。今のVMの中身を上書きし、元に戻せないからである。今のOperatorには手段が無い。足すときはADRで決め、上のUN-SAFEの項に加える。月次のrestore確認(`SAFE: Proxmox backup restore verify`)はSAFEなので、承認なしのままとする。
+  - VMをバックアップから戻すこと。今のVMの中身を上書きし、元に戻せないからである。今のOperatorには手段が無い。足すときは、UN-SAFEのテンプレートとして作り、許可リストに足す前にADRで決める。月次のrestore確認(`SAFE: Proxmox backup restore verify`)はSAFEなので、承認なしのままとする。
   - 自分の権限を広げる変更。Claude Codeの設定(`.claude/`の下と`.mcp.json`)、wrapperの許可リスト、wrapperそのものを変えることである。operator-runtimeの変更は、本番へ反映するときに承認を受ける(次の項)。
 - **operator-runtimeは、動いているものとは別の作業用コピー(別のclone)で直す。** コピーの中の編集は確認を要さない。コピーの`.git`の中は除く。コピーでClaude Codeを起動しない。**コピーでのcommitも、コピー専用の決まった書き方なら確認を要さない。** この例外は作業用コピーでのcommitだけに限り、push、動いているoperator-runtimeでのcommit、ほかのリポジトリでのcommitとpushには及ばない。本番へは専用のスクリプトだけで反映する。差分の全体を本番を変えずに見せ、承認したcommitを早送りで取り込み、pushまでを1回の承認で行う(ADR-020)。
   - コピーのコードを実行するもの(試験を含む)は、専用のユーザーで、トークンにも鍵にもsudoにも通信にも届かない隔離した環境の中で動かす。隔離が効いていなければ動かさない。**決まったスクリプトに、commitの番号を1つだけ渡す形なら、確認画面を要さない。** それ以外の形で動かすことは認めない。
@@ -204,6 +213,8 @@
 - 臨時のフェイルオーバー
 - 本番のホストとVMの再起動
 
+**上の4つをUN-SAFEのジョブで行うときは、Operatorの確認画面が「聞く」に当たる。** 同じことを別に聞き直さない。Operatorは、確認画面を出す前に、何が止まるかと、承認するとすぐ始まることを示す。Sophosが止まるものは、家のネットが切れることと今の時刻も示す。答えは、確認画面の承認だけで受ける。
+
 **カタログに載せたscheduleでの実行は、これに当たらない。** schedule以外で流すと再起動しうるテンプレート(`ubuntu_nightly.yml` など)は、SEMI-SAFEでも、Yoshinobuが確認画面で承認したときだけOperatorが流す。監督者の返事や、伝えられた承認では流さない。**確認画面を通す手段が無い間は、Operatorは流さない。**この項は、EXEC-060のSAFE / SEMI-SAFEの扱いと EXEC-063 に優先する。
 
 **VMのバックアップで戻せることを理由に進めてよいのは、VMの中の変更だけである。** quoryとProxmoxの各nodeは物理機なので当たらない。Sophosも、戻す間に家のネットが止まるので当たらない。
@@ -248,6 +259,7 @@
 
 | 版 | 日付 | 内容 |
 |---|---|---|
+| v1.25 | 2027-01-01 | EXEC-060のUN-SAFEの扱いを、ADRで1つずつ足したものだけをOperatorが起動する形から、原則すべてをYoshinobuの確認画面での承認のあとでOperatorが起動する形に改めた(Yoshinobu決定、ADR-025)。足すのに新しいADRは要らないとし、扱わないものを3つに絞り、SANDBOXの扱いを足した。EXEC-052の`sandbox`行を合わせた。EXEC-064に、UN-SAFEのジョブでは確認画面が「聞く」に当たることを書いた。EXEC番号の新設・退番はない |
 | v1.24 | 2026-12-31 | EXEC-060で、作業用コピーのコードの実行(試験を含む)を、決まったスクリプトにcommitの番号を1つだけ渡す形に限って確認画面を要さないとし、それ以外の形で動かすことは認めないとした(Yoshinobu決定、ADR-020改訂)。隔離の条件は変えていない。sudoの扱いと、確認なしで行ってよいものの一覧を合わせた。EXEC番号の新設・退番はない |
 | v1.23 | 2026-12-30 | EXEC-060に、登録済みの調査コマンドの範囲を名指しし、それ以外は確認画面が出なくても登録外とすることを書いた。homelab-ansibleは、読み取りの道具に限らず、読むだけのコマンドで読んでもよいとした。EXEC-066の適用範囲の書き方を合わせた。EXEC-063に、監督者と意見が合わないときの扱いを加えた。EXEC番号の新設・退番はない(DEVREQ `req-20261230T211214+0900-4bd028b5115b9c76`) |
 | v1.22 | 2026-12-30 | 監督者(YoshinobuとのチャットのClaude)の役割を `docs/ai/roles/supervisor.md` に新設したのに合わせ、EXEC-063(監督者の返事の効力と、本人の承認の届き方)、EXEC-064(毎回Yoshinobuに聞くもの)、EXEC-065(緊急)、EXEC-066(登録していない調査コマンドはOPREQの番号が無ければ打たない)を新設した。EXEC-060の「これ以外はOperatorに任せる」を、確認なしで行ってよいものの一覧に狭めた。承認なしの1回も失敗したあとの再実行は、監督者の返事でもう1回だけ流せるとした。EXEC-043に、障害の調査の主体はCoordinatorであることを書いた。EXEC-053の承認の書き方をEXEC-060に合わせた。退番はない。決定と案の区別は ADR-024 |
