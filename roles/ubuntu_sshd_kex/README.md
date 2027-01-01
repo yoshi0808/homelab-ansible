@@ -13,6 +13,8 @@ ansible-playbook playbooks/ubuntu_sshd_kex.yml -e target_host=sandbox
 ansible-playbook playbooks/ubuntu_sshd_kex.yml -e target_host=sandbox -e rollback=true
 ```
 
+本番のホストは、quoryのSemaphoreのテンプレート `SEMI-SAFE: Ubuntu sshd kex` から流す。`node` で1台を選び、戻すときは `rollback` を `true` にする。
+
 ansyをansy自身から流すときは `-c local` を足す。
 
 ## 動き

@@ -642,6 +642,17 @@ semaphore_templates_catalog:
       - { name: target_hosts, title: target_hosts, required: true,
           description: "再適用先ホスト名(pve1/pve2/ansy/monnie/authyのいずれか1台。新しいホストを増やすには先にrepo側の拡張が要る。D7)" }
 
+  # sshdの鍵交換を絞る。1回に1台。失敗したら対象が自分で元へ戻る。classは
+  # Yoshinobuが決めた(2027-01-01)。戻すときも同じボタンで rollback=true を選ぶ。
+  # sandboxはquoryから届かないので、選択肢に無い。
+  - playbook: playbooks/ubuntu_sshd_kex.yml
+    class: SEMI-SAFE
+    survey_vars:
+      - { name: target_host, title: node, required: true, type: enum, description: "対象ノード(1台)",
+          values: [{ name: ansy, value: ansy }, { name: monnie, value: monnie }, { name: authy, value: authy }, { name: quory, value: quory }] }
+      - { name: rollback, title: rollback, required: true, type: enum, description: "false=絞る / true=設定を外して標準へ戻す", default_value: "false",
+          values: [{ name: "false", value: "false" }, { name: "true", value: "true" }] }
+
   # --- ボタンを持たない9本(D5、同案件) ---------------------------------------
   # playbooks/*.yml 52本とこのカタログを突合すると、上記4本を加えても
   # なお9本がカタログに無い。次に誰かが同じ棚卸しを繰り返さないための

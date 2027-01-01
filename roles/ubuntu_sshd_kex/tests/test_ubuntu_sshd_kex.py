@@ -10,6 +10,8 @@ import subprocess
 import tempfile
 import unittest
 
+import yaml
+
 ROLE = pathlib.Path(__file__).resolve().parents[1]
 REPO = ROLE.parents[1]
 PQ = "mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com"
@@ -221,6 +223,28 @@ class PlaybookTests(Fixture):
         self.assertEqual(back.returncode, 0, back.stdout)
         self.assertEqual(self.running(), STOCK)
         self.assertFalse(self.dropin.exists())
+
+    def test_the_semaphore_survey_matches_the_playbook(self):
+        catalog = yaml.safe_load((REPO / "roles/semaphore_templates/defaults/main.yml").read_text())
+        entries = [e for e in catalog["semaphore_templates_catalog"] if e["playbook"] == "playbooks/ubuntu_sshd_kex.yml"]
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["class"], "SEMI-SAFE")
+        self.assertEqual(entries[0].get("arguments", []), [])
+        survey = {f["name"]: f for f in entries[0]["survey_vars"]}
+        self.assertEqual(set(survey), {"target_host", "rollback"})
+        self.assertTrue(all(f["required"] for f in survey.values()))
+        self.assertNotIn("default_value", survey["target_host"])
+        self.assertTrue(all(f["type"] == "enum" for f in survey.values()))
+        nodes = [v["value"] for v in survey["target_host"]["values"]]
+        self.assertEqual(nodes, ["ansy", "monnie", "authy", "quory"])
+        self.assertIn(str(nodes), (REPO / "playbooks/ubuntu_sshd_kex.yml").read_text())
+        # Semaphore passes strings. "false" must not count as true.
+        self.assertEqual(survey["rollback"]["default_value"], "false")
+        for value, running in (("false", WANTED), ("true", STOCK)):
+            self.assertIn(value, [v["value"] for v in survey["rollback"]["values"]])
+            result = self.play(rollback=value)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertEqual(self.running(), running)
 
     def test_roll_back_works_where_another_file_refuses_p256(self):
         self.assertEqual(self.play().returncode, 0)
