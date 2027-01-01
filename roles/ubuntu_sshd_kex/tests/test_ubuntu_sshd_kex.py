@@ -55,6 +55,21 @@ printf 'debug1: kex: algorithm: (no match)\\r\\n' >&2; exit 255""".replace("STOC
 }
 
 
+STUBS["pvesh"] = """
+case "$*" in
+  *tasks*"--source active"*) cat "$FAKE/tasks.$NODE" 2>/dev/null || echo '[{"type":"qmigrate","status":"OK","pid":5}]' ;;
+  *replication*) cat "$FAKE/replication.$NODE" 2>/dev/null || echo '[{"id":"1-0","type":"local","guest":1}]' ;;
+  *) exit 2 ;;
+esac"""
+STUBS["perl"] = """
+echo "peer $NODE to ${!#}" >> "$FAKE/log"
+[ -e "$FAKE/peer-fails-once-changed" ] && [ "$(cat "$FAKE/running")" != STOCK ] && { echo 'Permission denied' >&2; exit 255; }
+for m in $(cat "$FAKE/peer-offers" 2>/dev/null || echo mlkem768x25519-sha256); do
+  case ",$(cat "$FAKE/running")," in *",$m,"*) printf 'debug1: kex: algorithm: %s\\r\\n' "$m" >&2; exit 0 ;; esac
+done
+echo 'Unable to negotiate' >&2; exit 255""".replace("STOCK", '"' + STOCK + '"')
+
+
 class Fixture(unittest.TestCase):
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp())
@@ -69,7 +84,9 @@ class Fixture(unittest.TestCase):
         for name, body in STUBS.items():
             (bindir / name).write_text("#!/bin/bash\n" + body + "\n")
             (bindir / name).chmod(0o755)
-        self.env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}", FAKE=str(self.tmp))
+        self.env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}", FAKE=str(self.tmp),
+                        UBUNTU_SSHD_KEX_UNIT_DIR=str(self.tmp / "units"))
+        (self.tmp / "units").mkdir()
 
     def flag(self, name, text=""):
         (self.tmp / name).write_text(text)
@@ -110,6 +127,30 @@ class TransactionTests(Fixture):
         self.assertFalse((self.tmp / "timer").exists())
         self.assertEqual(self.call("restore").stdout.strip(), "the old configuration is already in place")
         self.assertTrue(self.dropin.exists())
+
+    def test_an_unfinished_change_is_undone_at_boot(self):
+        unit = self.tmp / "units/ubuntu-sshd-kex-boot-restore.service"
+        for previous in (None, f"KexAlgorithms {PQ}\n"):
+            with self.subTest(previous=previous):
+                if previous:
+                    self.dropin.write_text(previous)
+                self.assertEqual(self.call("apply", "300", WANTED).returncode, 0)
+                log = self.log()
+                self.assertLess(log.rindex("systemctl enable"), log.rindex("try-reload-or-restart"))
+                text = unit.read_text()
+                self.assertIn("Before=ssh.service", text)
+                self.assertIn(f"ConditionPathExists={self.state}/pending", text)
+                (self.tmp / "timer").unlink()
+                command = text.split("ExecStart=")[1].splitlines()[0].split()
+                self.assertEqual(subprocess.run(command, env=self.env, timeout=20).returncode, 0)
+                self.assert_untouched(previous)
+                self.assertFalse(unit.exists())
+
+    def test_nothing_is_left_armed_after_commit(self):
+        self.call("apply", "300", WANTED)
+        self.call("commit")
+        self.assertEqual(list((self.tmp / "units").iterdir()), [])
+        self.assertIn("systemctl disable", self.log())
 
     def test_restore_returns_to_absence_or_to_the_previous_file(self):
         for previous in (None, f"KexAlgorithms {PQ}\n"):
@@ -173,15 +214,15 @@ class TransactionTests(Fixture):
         self.assert_untouched()
 
 
-class PlaybookTests(Fixture):
-    def play(self, *args, target="sandbox", **extra):
+class PlaybookFixture(Fixture):
+    def play(self, *args, target="sandbox", playbook="ubuntu_sshd_kex.yml", **extra):
         inventory = self.tmp / "inventory.json"
         host = {"ansible_connection": "local", "ansible_user": "fixture",
                 "ansible_python_interpreter": "/usr/bin/python3"}
         inventory.write_text(json.dumps({"all": {"hosts": {"localhost": host, "other": host}, "children": {
-            "sandbox_nodes": {"hosts": {"sandbox": host}}, "proxmox": {"hosts": {"pve1": host}}}}}))
+            "sandbox_nodes": {"hosts": {"sandbox": host}}, "proxmox": {"hosts": {n: self.node(host, n) for n in ("pve1", "pve2")}}}}}))
         play = self.tmp / "play.yml"
-        play.write_text((REPO / "playbooks/ubuntu_sshd_kex.yml").read_text().replace("become: true", "become: false"))
+        play.write_text((REPO / "playbooks" / playbook).read_text().replace("become: true", "become: false"))
         variables = {"target_host": target, "ubuntu_sshd_kex_state_dir": str(self.state),
                      "ubuntu_sshd_kex_dropin": str(self.dropin), **extra}
         (self.tmp / "ansible.cfg").write_text("")
@@ -193,6 +234,13 @@ class PlaybookTests(Fixture):
         # Anything else means that Ansible itself did not get to run the play.
         self.assertIn(result.returncode, (0, 2), result.stdout + result.stderr)
         return result
+
+    def node(self, host, name):
+        """The same machine, but its commands can tell which node they run on."""
+        python = self.tmp / f"python-{name}"
+        python.write_text(f'#!/bin/bash\nNODE={name} exec /usr/bin/python3 "$@"\n')
+        python.chmod(0o755)
+        return dict(host, ansible_python_interpreter=str(python))
 
     def roles(self):
         """A copy without root-only details, which a local run cannot satisfy."""
@@ -209,6 +257,8 @@ class PlaybookTests(Fixture):
             path.write_text(text)
         return role.parent
 
+
+class PlaybookTests(PlaybookFixture):
     def test_apply_then_repeat_then_drop_curve_then_roll_back(self):
         first = self.play()
         self.assertEqual(first.returncode, 0, first.stdout)
@@ -296,6 +346,79 @@ class PlaybookTests(Fixture):
         result = self.play()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("connect: refused", result.stdout + result.stderr)
+        self.assertEqual(list(self.state.iterdir()), [])
+
+
+class ProxmoxPlaybookTests(PlaybookFixture):
+    def pve(self, *args, target="pve1", **extra):
+        return self.play(*args, target=target, playbook="proxmox_sshd_kex.yml", **extra)
+
+    def test_apply_repeat_and_roll_back_with_both_directions_checked(self):
+        first = self.pve()
+        self.assertEqual(first.returncode, 0, first.stdout)
+        self.assertEqual(self.running(), PQ)
+        log = self.log()
+        # Before the change and again before the commit, in both directions.
+        change = log.index("try-reload-or-restart")
+        for part in (log[:change], log[change:]):
+            self.assertEqual((part.count("peer pve2 to pve1"), part.count("peer pve1 to pve2")), (1, 1))
+        again = self.pve()
+        self.assertRegex(again.stdout, r"pve1\s+: ok=\d+\s+changed=0 ")
+        back = self.pve(rollback="true")
+        self.assertEqual(back.returncode, 0, back.stdout)
+        self.assertEqual(self.running(), STOCK)
+
+    def test_the_semaphore_survey_offers_the_two_nodes(self):
+        catalog = yaml.safe_load((REPO / "roles/semaphore_templates/defaults/main.yml").read_text())
+        entry, = [e for e in catalog["semaphore_templates_catalog"] if e["playbook"] == "playbooks/proxmox_sshd_kex.yml"]
+        self.assertEqual(entry["class"], "UN-SAFE")
+        survey = {f["name"]: f for f in entry["survey_vars"]}
+        self.assertEqual(set(survey), {"target_host", "rollback"})
+        self.assertTrue(all(f["required"] and f["type"] == "enum" for f in survey.values()))
+        self.assertEqual([v["value"] for v in survey["target_host"]["values"]], ["pve1", "pve2"])
+        self.assertNotIn("default_value", survey["target_host"])
+        self.assertEqual(survey["rollback"]["default_value"], "false")
+
+    def test_a_peer_that_cannot_log_in_afterwards_restores(self):
+        self.flag("peer-fails-once-changed")
+        result = self.pve()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Restore: restored", result.stdout)
+        self.assertEqual(self.running(), STOCK)
+        self.assertFalse(self.dropin.exists())
+
+    def test_roll_back_works_while_the_nodes_cannot_reach_each_other(self):
+        self.assertEqual(self.pve().returncode, 0)
+        self.flag("peer-fails-once-changed")
+        result = self.pve(rollback="true")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(self.running(), STOCK)
+        self.assertFalse(self.dropin.exists())
+
+    def test_stops_before_any_change(self):
+        cases = {
+            "classical peer": ("peer-offers", "curve25519-sha256", "do not use a post-quantum"),
+            "migration here": ("tasks.pve1", '[{"type":"qmigrate","status":"RUNNING","pid":1}]', "is running"),
+            "migration there": ("tasks.pve2", '[{"type":"migrateall","status":"RUNNING","pid":1}]', "is running"),
+            "replication here": ("replication.pve1", '[{"id":"1-0","type":"local","guest":1,"pid":7}]', "is running"),
+            "replication there": ("replication.pve2", '[{"id":"1-0","type":"local","guest":1,"pid":7}]', "is running"),
+        }
+        for name, (flag, text, reason) in cases.items():
+            with self.subTest(name):
+                self.flag(flag, text)
+                result = self.pve()
+                (self.tmp / flag).unlink()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(reason, result.stdout + result.stderr)
+                self.assertNotIn("systemctl", self.log())
+
+    def test_other_targets_and_check_mode_change_nothing(self):
+        for target in ("sandbox", "proxmox", "other"):
+            self.assertNotEqual(self.pve(target=target).returncode, 0)
+        result = self.pve("--check")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("peer pve2 to pve1", self.log())
+        self.assertNotIn("systemctl", self.log())
         self.assertEqual(list(self.state.iterdir()), [])
 
 

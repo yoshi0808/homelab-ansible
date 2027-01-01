@@ -1,10 +1,13 @@
 ---
-# Safety classification: see playbooks/ubuntu_sshd_kex.yml.
+# Safety classification: see playbooks/ubuntu_sshd_kex.yml and playbooks/proxmox_sshd_kex.yml.
 - name: Validate role inputs
   ansible.builtin.assert:
     that:
       - ansible_play_hosts_all | length == 1
-      - inventory_hostname in (['ansy', 'monnie', 'authy', 'quory'] + groups.get('sandbox_nodes', []))
+      - >-
+        inventory_hostname in (groups['proxmox'] if ubuntu_sshd_kex_peer
+                               else ['ansy', 'monnie', 'authy', 'quory'] + groups.get('sandbox_nodes', []))
+      - not ubuntu_sshd_kex_peer or ubuntu_sshd_kex_peer in groups['proxmox'] | difference([inventory_hostname])
       - ubuntu_sshd_kex_post_quantum | length > 0
       - (ubuntu_sshd_kex_post_quantum + ubuntu_sshd_kex_classical) | reject('match', '^[a-z0-9@.-]+$') | list | length == 0
       - ubuntu_sshd_kex_restore_seconds | int >= 120
@@ -49,14 +52,14 @@
     ubuntu_sshd_kex_before: >-
       {{ dict(ubuntu_sshd_kex_observed_raw.stdout_lines | map('split', ' ', 1) | list) }}
 
-- name: Require Ubuntu and support for every method on both ends
+- name: Require a known system and support for every method on both ends
   ansible.builtin.assert:
     that:
-      - ubuntu_sshd_kex_before.os == 'ubuntu'
+      - ubuntu_sshd_kex_before.os in ['ubuntu', 'debian']
       - ubuntu_sshd_kex_before.effective | length > 0
       - (ubuntu_sshd_kex_expected.split(',')) | difference(ubuntu_sshd_kex_before.supported.split(',')) | length == 0
       - (ubuntu_sshd_kex_expected.split(',')) | difference(ubuntu_sshd_kex_controller.stdout_lines) | length == 0
-    fail_msg: Not Ubuntu, or a method is unknown to the target or the controller. Nothing was changed.
+    fail_msg: Not Ubuntu or Debian, or a method is unknown to the target or the controller. Nothing was changed.
 
 # A daemon that was not reloaded still accepts P-256 although its files are right.
 - name: Ask the running sshd for P-256 from a new connection
@@ -84,6 +87,15 @@
       wanted: "{{ 'remove the drop-in' if ubuntu_sshd_kex_rollback | bool else ubuntu_sshd_kex_expected }}"
       unfinished_change: "{{ ubuntu_sshd_kex_before.pending }}"
       change_needed: "{{ ubuntu_sshd_kex_needed | bool }}"
+
+# Not for a rollback: that is the way out when the nodes cannot reach each other.
+- name: Check the connections between the Proxmox nodes before any change
+  ansible.builtin.include_tasks: peer.yml
+  vars:
+    ubuntu_sshd_kex_peer_idle: "{{ ubuntu_sshd_kex_needed | bool }}"
+  when:
+    - ubuntu_sshd_kex_peer | length > 0
+    - not ubuntu_sshd_kex_rollback | bool
 
 - name: Change sshd and commit only after new connections work
   ansible.builtin.include_tasks: transaction.yml

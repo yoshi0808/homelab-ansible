@@ -13,6 +13,10 @@ ubuntu_sshd_kex_classical:
 
 ubuntu_sshd_kex_rollback: false
 
+# Proxmoxのnodeのときだけ、相手のnode(inventoryの名前)を入れる。入れると、node同士の
+# sshが両方向とも耐量子でつながることを、変える前と確定の前に確かめる。
+ubuntu_sshd_kex_peer: ''
+
 # 確定しないまま過ぎると、対象ホストが自分で元へ戻すまでの秒数。
 ubuntu_sshd_kex_restore_seconds: 300
 

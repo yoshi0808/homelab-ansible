@@ -1,0 +1,70 @@
+---
+# Proxmoxのnode同士のssh。レプリケーションとVMの移動が使うのと同じコマンドで、rootで
+# つなぐ(rootの個人の設定も効く)。相手では /bin/true を動かすだけで、何も変えない。
+- name: Look for a running migration or replication on both nodes
+  ansible.builtin.command:
+    argv: "{{ ['pvesh', 'get', '/nodes/localhost/' + item.1, '--output-format', 'json'] + (['--source', 'active'] if item.1 == 'tasks' else []) }}"
+  loop: "{{ [inventory_hostname, ubuntu_sshd_kex_peer] | product(['tasks', 'replication']) | list }}"
+  delegate_to: "{{ item.0 }}"
+  check_mode: false
+  changed_when: false
+  register: ubuntu_sshd_kex_running
+  when: ubuntu_sshd_kex_peer_idle | bool
+
+- name: Require that neither is running
+  ansible.builtin.assert:
+    that: ubuntu_sshd_kex_running_now | length == 0
+    fail_msg: A migration or a replication is running. Nothing was changed. Try again later.
+  vars:
+    ubuntu_sshd_kex_running_tasks: >-
+      {{ ubuntu_sshd_kex_running.results | selectattr('item.1', 'equalto', 'tasks')
+         | map(attribute='stdout') | map('from_json') | flatten }}
+    ubuntu_sshd_kex_running_jobs: >-
+      {{ ubuntu_sshd_kex_running.results | selectattr('item.1', 'equalto', 'replication')
+         | map(attribute='stdout') | map('from_json') | flatten }}
+    # A replication job has a pid only while it runs.
+    ubuntu_sshd_kex_running_now: >-
+      {{ ubuntu_sshd_kex_running_jobs | selectattr('pid', 'defined') | list
+         + ubuntu_sshd_kex_running_tasks
+           | selectattr('type', 'in', ['qmigrate', 'vzmigrate', 'hamigrate', 'migrateall'])
+           | selectattr('status', 'defined') | selectattr('status', 'equalto', 'RUNNING') | list }}
+  when: ubuntu_sshd_kex_peer_idle | bool
+
+- name: Log in from each node to the other with the command Proxmox uses
+  ansible.builtin.command:
+    argv:
+      - perl
+      - -MPVE::Cluster
+      - -MPVE::SSHInfo
+      - -e
+      - >-
+        PVE::Cluster::cfs_update();
+        my $c = PVE::SSHInfo::ssh_info_to_command(PVE::SSHInfo::get_ssh_info($ARGV[0]), "-v", "-o", "ConnectTimeout=10");
+        exec(@$c, "/bin/true") or die "cannot run ssh";
+      - "{{ item.1 }}"
+  loop:
+    - ["{{ ubuntu_sshd_kex_peer }}", "{{ inventory_hostname }}"]
+    - ["{{ inventory_hostname }}", "{{ ubuntu_sshd_kex_peer }}"]
+  loop_control:
+    label: "{{ item.0 }} to {{ item.1 }}"
+  delegate_to: "{{ item.0 }}"
+  check_mode: false
+  changed_when: false
+  register: ubuntu_sshd_kex_peer_raw
+
+- name: Note the method each direction chose
+  ansible.builtin.set_fact:
+    ubuntu_sshd_kex_peer_chosen: >-
+      {{ dict(ubuntu_sshd_kex_peer_raw.results | map(attribute='item') | map('join', ' to ')
+              | zip(ubuntu_sshd_kex_peer_raw.results | map(attribute='stderr')
+                    | map('regex_search', 'kex: algorithm: [^\r\n]+') | map('default', '', true)
+                    | map('replace', 'kex: algorithm: ', ''))) }}
+
+- name: Show the method between the nodes
+  ansible.builtin.debug:
+    var: ubuntu_sshd_kex_peer_chosen
+
+- name: Require a post-quantum method in both directions
+  ansible.builtin.assert:
+    that: ubuntu_sshd_kex_peer_chosen.values() | difference(ubuntu_sshd_kex_post_quantum) | length == 0
+    fail_msg: The nodes do not use a post-quantum method with each other.

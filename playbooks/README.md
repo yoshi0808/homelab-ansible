@@ -95,6 +95,7 @@ Semaphoreのロールバックは復旧をdpkgの状態に依存させないた�
 | [`proxmox_patch_dryrun.yml`](proxmox_patch_dryrun.yml) | `proxmox` | パッチ候補の収集・シミュレーション | `safe-readonly` | [proxmox_operations](../docs/ai/policies/proxmox_operations_policy.md) | `proxmox_patch_dryrun`, `proxmox_healthcheck` |
 | [`proxmox_patch_weekly_full.yml`](proxmox_patch_weekly_full.yml) | `proxmox`, `localhost` | 退避、パッチ、healthcheck、配置復元を含む週次オーケストレーション | `check-mode-native` | [proxmox_operations](../docs/ai/policies/proxmox_operations_policy.md) | 関連Proxmox playbookを順次import |
 | [`proxmox_restore_vm_placement.yml`](proxmox_restore_vm_placement.yml) | `localhost`, `target_node`（移動元の`item.node`へdelegate_to） | 退避後のVM配置を対象ノードへ戻す | `check-mode-native` | [proxmox_operations](../docs/ai/policies/proxmox_operations_policy.md) | `proxmox_restore_vm_placement` |
+| [`proxmox_sshd_kex.yml`](proxmox_sshd_kex.yml) | `localhost`, `target_host` | Proxmox 1台のsshdの鍵交換を、耐量子の方式だけに絞る。node同士のsshも両方向で確かめ、失敗時は自動で復元 | `check-mode-native` | なし | `ubuntu_sshd_kex` |
 | [`proxmox_snapshot_check.yml`](proxmox_snapshot_check.yml) | `proxmox` | VM snapshotの状態確認 | `safe-readonly` | [proxmox_operations](../docs/ai/policies/proxmox_operations_policy.md) | `proxmox_snapshot_check` |
 
 ## 自律復旧

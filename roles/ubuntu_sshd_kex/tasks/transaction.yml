@@ -53,6 +53,14 @@
     - name: Check negotiation from new connections
       ansible.builtin.include_tasks: verify.yml
 
+    - name: Check the connections between the Proxmox nodes again
+      ansible.builtin.include_tasks: peer.yml
+      vars:
+        ubuntu_sshd_kex_peer_idle: false
+      when:
+        - ubuntu_sshd_kex_peer | length > 0
+        - not ubuntu_sshd_kex_rollback | bool
+
     - name: Keep the change
       ansible.builtin.command:
         argv: [/bin/bash, "{{ ubuntu_sshd_kex_state_dir }}/transaction.sh", commit, "{{ ubuntu_sshd_kex_dropin }}"]

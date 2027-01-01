@@ -1,0 +1,32 @@
+---
+# tester-gate: check-mode-native -- 観測(今の設定、外からの鍵交換、node同士のssh)は
+# --check でも本実行する。設定の配置・reload・復元は `not ansible_check_mode` で止める。
+#
+# 目的: Proxmoxのnodeのsshdが受け付ける鍵交換を、耐量子の方式だけに絞る。
+# 対象: pve1かpve2の1台。`-e target_host=<inventory hostname>` で明示する。
+# 使い方と失敗したときの動き: roles/ubuntu_sshd_kex/README.md
+- name: Validate a single explicit Proxmox node before connecting
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Require one of the two nodes, never a pattern or the whole cluster
+      ansible.builtin.assert:
+        that:
+          - target_host is defined
+          - target_host | default('') in groups['proxmox']
+          - groups['proxmox'] | length == 2
+          - rollback_to is not defined
+        fail_msg: >-
+          Supply -e target_host=<pve1 or pve2>.
+          rollback_to is not supported; use -e rollback=true.
+
+- name: Restrict sshd key exchange on one Proxmox node with automatic restoration
+  hosts: "{{ target_host | default('__invalid_target__') }}"
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  roles:
+    - role: ubuntu_sshd_kex
+      ubuntu_sshd_kex_classical: []
+      ubuntu_sshd_kex_peer: "{{ groups['proxmox'] | difference([inventory_hostname]) | first }}"
+      ubuntu_sshd_kex_rollback: "{{ rollback | default(false) | bool }}"

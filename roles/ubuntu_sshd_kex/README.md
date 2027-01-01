@@ -2,7 +2,12 @@
 
 sshdが受け付ける鍵交換を、耐量子の方式と `curve25519-sha256` だけにする。P-256とDHは受け付けなくなる。変えるのは `/etc/ssh/sshd_config.d/01-homelab-kex.conf` の1行だけで、ホスト鍵とログイン用の鍵には触れない。
 
-対象は sandbox / ansy / monnie / authy / quory。1回に1台を `-e target_host=` で明示する。Proxmoxは対象にしない。同じホストに同時に流さない。
+| 入口 | 対象 | 残す方式 |
+|---|---|---|
+| `playbooks/ubuntu_sshd_kex.yml` | sandbox / ansy / monnie / authy / quory | 耐量子の3つと `curve25519-sha256` |
+| `playbooks/proxmox_sshd_kex.yml` | pve1 / pve2 | 耐量子の3つだけ |
+
+1回に1台を `-e target_host=` で明示する。同じホストに同時に流さない。下の例と説明は、ことわりが無ければ両方に当てはまる。
 
 ```bash
 # 今の値と予定だけを見る
@@ -13,7 +18,7 @@ ansible-playbook playbooks/ubuntu_sshd_kex.yml -e target_host=sandbox
 ansible-playbook playbooks/ubuntu_sshd_kex.yml -e target_host=sandbox -e rollback=true
 ```
 
-本番のホストは、quoryのSemaphoreのテンプレート `SEMI-SAFE: Ubuntu sshd kex` から流す。`node` で1台を選び、戻すときは `rollback` を `true` にする。
+本番のホストは、quoryのSemaphoreのテンプレート `SEMI-SAFE: Ubuntu sshd kex` から流す。`node` で1台を選び、戻すときは `rollback` を `true` にする。Proxmoxは `UN-SAFE: Proxmox sshd kex` を使う。
 
 ansyをansy自身から流すときは `-c local` を足す。
 
@@ -25,9 +30,24 @@ ansyをansy自身から流すときは `-c local` を足す。
 4. 全部合えば確定し、タイマーを止める。合わなければ、すぐ元へ戻して失敗で終わる。
 5. SSHでつながらなくなったときは、playbookは到達不能で終わり、対象が300秒(`ubuntu_sshd_kex_restore_seconds`)で自分で元へ戻る。戻せなければ1分ごとに試し直す。手で直すときは、上書きされないように、先に `systemctl stop ubuntu-sshd-kex-restore.timer` を行う。失敗か到達不能で終わったら、次のホストへ進まない。
 
-すでに入っていれば何も変えず、3の確かめだけを行う。タイマーは再起動を越えない。確定の前に再起動したときは、新しい設定のまま残る。次に流すと、やりかけの変更を元へ戻してから始める。つながらなければ、コンソールで `/etc/ssh/sshd_config.d/01-homelab-kex.conf` を消し、`systemctl reload ssh` を行う。
+すでに入っていれば何も変えず、3の確かめだけを行う。確定の前に再起動したときは、起動の途中、sshdが動く前に元へ戻る。それでもつながらなければ、コンソールで `/etc/ssh/sshd_config.d/01-homelab-kex.conf` を消し、`systemctl reload ssh` を行う。
 
 `rollback=true` は設定を消す。版を選ぶ `rollback_to` は無い。中身がrepoの値1つだけで、前の値はrepoの履歴から入れ直せるためである。
+
+## Proxmoxで足している確かめ
+
+レプリケーションとVMの移動は、node同士のrootのsshを使う。そこで、Proxmox自身が使うのと同じコマンドで、両方向ともログインし、耐量子の方式が選ばれることを確かめる。変える前と、確定の前の2回行う。
+
+- 変える前に合わなければ、何も変えずに止まる。rootの個人のssh設定の影響も、ここで分かる。
+- 確定の前に合わなければ、元へ戻す。
+- VMの移動かレプリケーションが動いている間は始めない。
+- 相手のnodeが止まっていると始まらない。
+
+`rollback=true` では、この確かめを行わない。node同士がつながらないときや、相手が止まっているときにも戻せるようにするためである。戻したあとは、次のレプリケーションが成功したことを見る。
+
+片方のnodeだけに入れた状態でも、node同士はつながる。耐量子の方式は、標準の設定でも最初に選ばれるためである。
+
+入れたあとは、次のレプリケーションが成功したことを見る。
 
 ## 選ばれる方式
 

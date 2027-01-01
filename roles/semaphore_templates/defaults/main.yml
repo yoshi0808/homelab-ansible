@@ -653,6 +653,17 @@ semaphore_templates_catalog:
       - { name: rollback, title: rollback, required: true, type: enum, description: "false=絞る / true=設定を外して標準へ戻す", default_value: "false",
           values: [{ name: "false", value: "false" }, { name: "true", value: "true" }] }
 
+  # Proxmoxのnodeのsshdの鍵交換を、耐量子だけに絞る。1回に1台。上と同じroleで、
+  # node同士のsshも確かめる。VMは止めないが、Proxmoxの設定変更なので、
+  # 流すたびに承認を受ける(Yoshinobu決定)。
+  - playbook: playbooks/proxmox_sshd_kex.yml
+    class: UN-SAFE
+    survey_vars:
+      - { name: target_host, title: node, required: true, type: enum, description: "対象ノード(1台)",
+          values: [{ name: pve1, value: pve1 }, { name: pve2, value: pve2 }] }
+      - { name: rollback, title: rollback, required: true, type: enum, description: "false=絞る / true=設定を外して標準へ戻す", default_value: "false",
+          values: [{ name: "false", value: "false" }, { name: "true", value: "true" }] }
+
   # --- ボタンを持たない9本(D5、同案件) ---------------------------------------
   # playbooks/*.yml 52本とこのカタログを突合すると、上記4本を加えても
   # なお9本がカタログに無い。次に誰かが同じ棚卸しを繰り返さないための
